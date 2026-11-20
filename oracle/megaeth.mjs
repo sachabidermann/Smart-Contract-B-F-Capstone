@@ -56,7 +56,15 @@ export class MegaTxSender {
   get address() { return this.wallet.address; }
 
   async fees() {
-    // Fixed base fee on MegaETH; read it from the latest block so this also works elsewhere.
+    // MegaETH's base fee is fixed, so cache it for 30s instead of paying a round trip per tx.
+    if (this._fees && Date.now() - this._feesAt < 30_000) return this._fees;
+    this._fees = await this.#readFees();
+    this._feesAt = Date.now();
+    return this._fees;
+  }
+
+  async #readFees() {
+    // Read from the latest block so this also works on other chains.
     const [block, tip] = await Promise.all([
       withBackoff(() => this.provider.getBlock("latest")),
       withBackoff(() => this.provider.send("eth_maxPriorityFeePerGas", [])).then(BigInt).catch(() => 0n),
@@ -77,10 +85,13 @@ export class MegaTxSender {
     const txReq = await contract[method].populateTransaction(...args, overrides);
     if (this.nonce == null) this.nonce = await withBackoff(() => this.provider.getTransactionCount(this.address, "pending"));
     const from = this.address;
-    const est = overrides.gasLimit ?? (await withBackoff(() => this.provider.estimateGas({ ...txReq, from })));
+    // Gas estimate (MegaETH RPC, includes storage gas) and fees in parallel.
+    const [est, fees] = await Promise.all([
+      overrides.gasLimit ?? withBackoff(() => this.provider.estimateGas({ ...txReq, from })),
+      this.fees(),
+    ]);
     let gasLimit = (BigInt(est) * (100n + this.gasBufferPct)) / 100n;
     if (gasLimit < MIN_GAS) gasLimit = MIN_GAS;
-    const fees = await this.fees();
     const tx = Transaction.from({
       type: 2, chainId: this.chainId, nonce: this.nonce, to: txReq.to, data: txReq.data,
       value: txReq.value ?? 0n, gasLimit, ...fees,

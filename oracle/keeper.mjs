@@ -55,7 +55,7 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
   const resolved = new Set();
   let maxJump = await oracle.maxJump();
   let maxAge = Number(await ex.maxPriceAge());
-  const state = { address: me, isOwner, autoList, pushes: 0, liquidations: 0, settlements: 0, lastPushMs: null, lastError: null, listed, chainId };
+  const state = { address: me, isOwner, autoList, pushes: 0, pushTxs: 0, pushMsTotal: 0, liquidations: 0, settlements: 0, lastPushMs: null, lastError: null, listed, chainId };
   const bal = await provider.getBalance(me);
   log(`[keeper] balance ${Number(bal) / 1e18} ETH${bal === 0n && d.faucetUrl ? ` — fund it at ${d.faucetUrl}` : ""}`);
 
@@ -117,6 +117,9 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
         await send(oracle, "pushPrices", [ids.slice(i, i + 50), prices.slice(i, i + 50)]);
       }
       state.lastPushMs = Date.now() - t0;
+      state.pushTxs += Math.ceil(ids.length / 50);
+      state.pushMsTotal += state.lastPushMs;
+      state.avgPushMs = Math.round(state.pushMsTotal / state.pushTxs);
       ids.forEach((id, i) => { onchain.set(id, prices[i]); const m = feed.markets.get(id); if (m) m._pushedAt = nowS; });
       state.pushes += ids.length;
     } catch (e) {

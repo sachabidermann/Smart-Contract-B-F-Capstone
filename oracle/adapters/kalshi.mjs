@@ -45,19 +45,49 @@ function eventTitle(eventTicker, a, b) {
   return { title: `${away.yes_sub_title} @ ${home.yes_sub_title}`, away, home };
 }
 
+// Kalshi rate-limits public reads, so series are refreshed on a rotation: each poll fetches at most
+// MAX_PER_POLL series that are due, keeps every series' last good snapshot, and backs a series off
+// exponentially on HTTP 429.
+const REFRESH_MS = Number(process.env.KALSHI_REFRESH_MS || 6000);
+const MAX_PER_POLL = Number(process.env.KALSHI_SERIES_PER_POLL || 3);
+const seriesState = new Map(); // series -> { markets, nextAt, backoff }
+
+async function fetchSeries(series, signal) {
+  const markets = [];
+  let cursor = "";
+  do {
+    const url = `${BASE}/markets?series_ticker=${series}&status=open&limit=200${cursor ? `&cursor=${cursor}` : ""}`;
+    const res = await fetch(url, { signal, headers: { accept: "application/json" } });
+    if (!res.ok) throw Object.assign(new Error(`kalshi ${series}: HTTP ${res.status}`), { status: res.status });
+    const body = await res.json();
+    for (const m of body.markets || []) markets.push({ ...m, _series: series });
+    cursor = body.cursor || "";
+  } while (cursor);
+  return markets;
+}
+
 export async function fetchKalshi({ signal } = {}) {
-  const raw = [];
-  for (const series of SERIES) {
-    let cursor = "";
-    do {
-      const url = `${BASE}/markets?series_ticker=${series}&status=open&limit=200${cursor ? `&cursor=${cursor}` : ""}`;
-      const res = await fetch(url, { signal, headers: { accept: "application/json" } });
-      if (!res.ok) throw new Error(`kalshi ${series}: HTTP ${res.status}`);
-      const body = await res.json();
-      for (const m of body.markets || []) raw.push({ ...m, _series: series });
-      cursor = body.cursor || "";
-    } while (cursor);
+  const t = Date.now();
+  const due = SERIES.filter((s) => (seriesState.get(s)?.nextAt ?? 0) <= t)
+    .sort((a, b) => (seriesState.get(a)?.nextAt ?? 0) - (seriesState.get(b)?.nextAt ?? 0))
+    .slice(0, MAX_PER_POLL);
+  const errors = [];
+  for (const series of due) {
+    const st = seriesState.get(series) || { markets: [], nextAt: 0, backoff: REFRESH_MS };
+    try {
+      st.markets = await fetchSeries(series, signal);
+      st.backoff = REFRESH_MS;
+      st.nextAt = Date.now() + REFRESH_MS;
+    } catch (e) {
+      st.backoff = Math.min(st.backoff * 2, 120_000);
+      st.nextAt = Date.now() + (e.status === 429 ? st.backoff : REFRESH_MS);
+      errors.push(e.message);
+    }
+    seriesState.set(series, st);
   }
+  const raw = [...seriesState.values()].flatMap((s) => s.markets);
+  // Only report failure when nothing has ever loaded.
+  if (!raw.length && errors.length) throw new Error(errors.join("; "));
 
   const now = Date.now();
   const horizon = now + LOOKAHEAD_H * 3600_000;

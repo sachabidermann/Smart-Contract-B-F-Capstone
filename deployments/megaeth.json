@@ -1,0 +1,15 @@
+{
+  "network": "megaeth",
+  "chainId": 6343,
+  "rpcUrl": "https://carrot.megaeth.com/rpc",
+  "deployer": "0xa19E4593B3720DFe4B9cF4503ecB0C142839883C",
+  "keeper": "0xa19E4593B3720DFe4B9cF4503ecB0C142839883C",
+  "usdc": "0x61ABdb539f363bc882D1bDB2f45a050a168DB503",
+  "oracle": "0xBA7B25006380dA1c9D6827bcbd4Ee8E418aeDb8D",
+  "exchange": "0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125",
+  "explorerUrl": "https://testnet-mega.etherscan.io",
+  "faucetUrl": "https://testnet.megaeth.com",
+  "wsUrl": "wss://carrot.megaeth.com/ws",
+  "networkName": "MegaETH Testnet",
+  "deployedAt": "2026-11-20T01:32:15.742Z"
+}
