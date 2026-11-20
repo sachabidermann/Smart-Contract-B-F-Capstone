@@ -61,6 +61,8 @@ npm run server           # live Kalshi + Polymarket (falls back to sim if unreac
 
 With no contracts deployed, the UI runs in **paper mode**: a $10k balance, live liquidations and settlement, all in the browser.
 
+`node scripts/build-demo.mjs` bundles the UI and simulator into one standalone `demo.html` (paper mode, no backend).
+
 ### Deploy to MegaETH testnet
 
 1. Get testnet ETH from the MegaETH faucet for a **fresh, testnet-only** key.
