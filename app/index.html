@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LeverBet — Live Leveraged Sports Markets</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◢◤</span> LEVER<b>BET</b></div>
+    <div class="pills">
+      <span id="feedPill" class="pill"><i class="dot"></i><span>connecting…</span></span>
+      <span id="modePill" class="pill mode">Paper</span>
+    </div>
+    <div class="wallet">
+      <div class="bal"><small>Balance</small><span id="balance">—</span></div>
+      <button id="faucetBtn" class="ghost hidden">Faucet</button>
+      <button id="connectBtn" class="primary">Connect wallet</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Markets -->
+    <aside class="panel markets">
+      <div class="panel-head">
+        <input id="search" placeholder="Search teams, leagues…" />
+        <div id="leagueChips" class="chips"></div>
+      </div>
+      <ul id="marketList" class="market-list"></ul>
+    </aside>
+
+    <!-- Chart -->
+    <section class="panel center">
+      <div id="marketHeader" class="market-header"></div>
+      <div class="chart-wrap">
+        <canvas id="chart"></canvas>
+        <div id="chartLegend" class="chart-legend"></div>
+      </div>
+      <div class="positions">
+        <div class="tabs"><button class="tab active" data-tab="open">Open positions</button><button class="tab" data-tab="history">History</button></div>
+        <table>
+          <thead><tr><th>Market</th><th>Side</th><th>Lev</th><th>Size</th><th>Entry</th><th>Mark</th><th>Liq.</th><th>Health</th><th>PnL</th><th></th></tr></thead>
+          <tbody id="positionRows"></tbody>
+        </table>
+        <div id="emptyPositions" class="empty">No positions yet. Pick a game and lever up.</div>
+      </div>
+    </section>
+
+    <!-- Ticket -->
+    <aside class="panel ticket">
+      <div class="side-toggle" id="sideToggle">
+        <button data-side="YES" class="active"><span class="lbl">—</span><span class="px">—</span></button>
+        <button data-side="NO"><span class="lbl">—</span><span class="px">—</span></button>
+      </div>
+
+      <label class="field">
+        <span>Collateral (USDC)</span>
+        <div class="input-row"><input id="collateral" type="number" min="1" step="1" value="100" /><button class="ghost sm" id="maxBtn">MAX</button></div>
+      </label>
+
+      <label class="field">
+        <span>Leverage <b id="levLabel">5x</b> <em id="levCap"></em></span>
+        <input id="leverage" type="range" min="1" max="20" step="0.5" value="5" />
+        <div class="ticks" id="levTicks"></div>
+      </label>
+
+      <div class="risk-card">
+        <div class="liq-hero">
+          <small>Liquidated if <b id="liqTeam">—</b> win prob. falls to</small>
+          <div id="liqPrice" class="liq-num">—</div>
+          <div class="liq-bar"><div id="liqBarFill"></div><span id="liqBarNow"></span></div>
+          <small id="liqDistance" class="muted">—</small>
+        </div>
+        <dl>
+          <dt>Entry price</dt><dd id="qEntry">—</dd>
+          <dt>Notional</dt><dd id="qNotional">—</dd>
+          <dt>Shares</dt><dd id="qShares">—</dd>
+          <dt>Open fee</dt><dd id="qFee">—</dd>
+          <dt>Payout if wins</dt><dd id="qMax" class="up">—</dd>
+          <dt>Max loss</dt><dd id="qLoss" class="down">—</dd>
+        </dl>
+      </div>
+
+      <div id="ticketWarn" class="warn hidden"></div>
+      <button id="openBtn" class="primary big">Open position</button>
+      <p class="fineprint">Prices aggregated live from Kalshi &amp; Polymarket. The pool is your counterparty and pre-reserves your max payout. Testnet only — no real money.</p>
+    </aside>
+  </main>
+
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

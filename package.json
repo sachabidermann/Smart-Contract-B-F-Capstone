@@ -1,0 +1,29 @@
+{
+  "name": "leverbet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Leveraged live sports prediction-market trading: on-chain margin engine + Kalshi/Polymarket price oracle + trading UI",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
+    "deploy:megaeth": "hardhat run scripts/deploy.js --network megaeth",
+    "markets:megaeth": "hardhat run scripts/list-markets.js --network megaeth",
+    "server": "node oracle/server.mjs",
+    "sim": "SIMULATE=1 node oracle/server.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "^2.0.8",
+    "@nomicfoundation/hardhat-ethers": "^3.0.8",
+    "@nomicfoundation/hardhat-network-helpers": "^1.0.12",
+    "@openzeppelin/contracts": "^5.1.0",
+    "chai": "^4.5.0",
+    "hardhat": "^2.22.17",
+    "solc": "^0.8.24"
+  },
+  "dependencies": {
+    "ethers": "^6.13.4"
+  }
+}
