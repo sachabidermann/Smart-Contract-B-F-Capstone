@@ -6,10 +6,14 @@ import { fetchKalshi } from "./adapters/kalshi.mjs";
 import { createSimulator } from "./adapters/simulator.mjs";
 
 const MAX_SPREAD = Number(process.env.MAX_SPREAD || 0.12); // ignore mids from books wider than this
-const HISTORY = 900;
+const HISTORY = 1800;
 
 /** Fair YES price from a venue quote: mid if the book is tight, else last trade, else indicative. */
 export function fairPrice(q) {
+  const p = rawFair(q);
+  return p == null ? null : Math.round(p * 1e5) / 1e5;
+}
+function rawFair(q) {
   if (q.resolved && q.result) return q.result === "yes" ? 1 : 0;
   if (q.bid != null && q.ask != null && q.ask > 0 && q.ask - q.bid <= MAX_SPREAD) return (q.bid + q.ask) / 2;
   if (q.last != null && q.last > 0) return q.last;

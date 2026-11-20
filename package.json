@@ -10,7 +10,7 @@
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:megaeth": "hardhat run scripts/deploy.js --network megaeth",
     "markets:megaeth": "hardhat run scripts/list-markets.js --network megaeth",
-    "server": "node oracle/server.mjs",
+    "server": "NODE_USE_ENV_PROXY=1 NODE_NO_WARNINGS=1 node oracle/server.mjs",
     "sim": "SIMULATE=1 node oracle/server.mjs"
   },
   "license": "MIT",

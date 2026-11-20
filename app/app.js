@@ -65,7 +65,13 @@ function ingest(list, isUpdate) {
     if (h.length > 900) h.shift();
     S.history.set(m.marketId, h);
   }
-  if (!S.selected && S.markets.size) selectMarket([...S.markets.values()].find((m) => m.live)?.marketId || list[0]?.marketId);
+  if (!S.selected && S.markets.size) {
+    // Open on the most-traded live game that's still competitive.
+    const pick = [...S.markets.values()]
+      .filter((m) => m.live && !m.resolved && m.price > 0.15 && m.price < 0.85)
+      .sort((a, b) => (b.volume || 0) - (a.volume || 0))[0];
+    selectMarket(pick?.marketId || list[0]?.marketId);
+  }
   if (isUpdate) runPaperEngine();
   scheduleRender();
 }
@@ -323,12 +329,19 @@ function renderList() {
       <div class="t">${esc(m.title)}</div>
       <div class="px">${cents(m.price)}<small>${esc(short(m.yesLabel))}</small></div>
       <div class="meta"><span class="tag">${esc(m.league)}</span><span class="tag">${m.source}</span>
-        ${m.resolved ? `<span>FINAL</span>` : m.live ? `<span class="live">LIVE</span>` : ""}
+        ${m.resolved ? `<span>FINAL</span>` : m.live ? `<span class="live">LIVE</span>${m.score ? `<span class="score">${esc(m.score)} ${esc(m.period || "")}</span>` : ""}` : startsIn(m)}
         <canvas width="64" height="22" data-spark="${m.marketId}"></canvas></div>
     </li>`;
   }).join("");
   prevPrices = new Map(list.map((m) => [m.marketId, m.price]));
   document.querySelectorAll("canvas[data-spark]").forEach((c) => drawSpark(c, S.history.get(c.dataset.spark) || []));
+}
+function startsIn(m) {
+  if (!m.startTime) return "";
+  const ms = new Date(m.startTime) - Date.now();
+  if (ms <= 0) return "";
+  const h = Math.floor(ms / 3600_000), min = Math.floor((ms % 3600_000) / 60_000);
+  return `<span>in ${h ? h + "h " : ""}${min}m</span>`;
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const short = (s) => (s && s.length > 14 ? s.slice(0, 13) + "…" : s);
@@ -361,6 +374,7 @@ function renderHeader() {
     <div>
       <h1>${esc(m.title)}</h1>
       <div class="sub"><span class="tag">${esc(m.league)}</span><span>via ${m.source}</span>
+        ${m.live && m.score ? `<span class="live-score">● ${esc(m.score)} · ${esc([m.period, m.clock].filter(Boolean).join(" "))}</span>` : ""}
         ${m.resolved ? `<b>FINAL · ${esc(m.result === "yes" ? m.yesLabel : m.noLabel)} won</b>` : left != null ? `<span>closes in <span class="countdown">${fmt(left)}</span></span>` : ""}
         ${m.url ? `<a href="${m.url}" target="_blank" rel="noopener">source ↗</a>` : ""}</div>
     </div>

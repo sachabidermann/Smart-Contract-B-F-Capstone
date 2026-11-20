@@ -16,6 +16,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 if (existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));
 
 const PORT = Number(process.env.PORT || 8787);
+if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_USE_ENV_PROXY) {
+  console.warn("[server] HTTPS_PROXY is set but Node's fetch ignores it — start with NODE_USE_ENV_PROXY=1 (npm scripts already do).");
+}
 const sources = process.env.SIMULATE === "1"
   ? ["sim"]
   : (process.env.SOURCES || "polymarket,kalshi").split(",").map((s) => s.trim()).filter(Boolean);

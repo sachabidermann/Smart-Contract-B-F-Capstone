@@ -57,11 +57,12 @@ npm install
 npm test                 # 11 contract tests
 npm run sim              # UI with simulated live games → http://localhost:8787
 npm run server           # live Kalshi + Polymarket (falls back to sim if unreachable)
+                         # behind an HTTPS proxy, Node's fetch needs NODE_USE_ENV_PROXY=1 (set by the npm script)
 ```
 
 With no contracts deployed, the UI runs in **paper mode**: a $10k balance, live liquidations and settlement, all in the browser.
 
-`node scripts/build-demo.mjs` bundles the UI and simulator into one standalone `demo.html` (paper mode, no backend).
+`node scripts/build-demo.mjs` bundles the UI and simulator into one standalone `demo.html` (paper mode, no backend). Add `--snapshot http://localhost:8787` to start it from the real games and prices of a running server instead.
 
 ### Deploy to MegaETH testnet
 
@@ -88,8 +89,7 @@ KEEPER_KEY=<hardhat account #0 key> DEPLOYMENT=deployments/localhost.json npm ru
 ## Known gaps / next steps
 
 * **Oracle trust:** keepers are permissioned, and only the owner can resolve markets. Before anything beyond testnet, move resolution to UMA's Optimistic Oracle or Chainlink Functions and require multiple keepers to sign.
-* **Kalshi resolution:** the adapter only polls `status=open`. Add a lookup of `/markets/{ticker}` once a market disappears from that list, so the keeper can auto-resolve real Kalshi games. Simulated and Polymarket-closed games already resolve.
 * **Latency:** the adapters poll. Switch to the Polymarket CLOB WebSocket and the Kalshi WebSocket (`ticker` channel) for tick-level prices.
 * **LP share price** ignores unrealised trader PnL. Mark positions to market or use epoch withdrawals.
-* **Cross-venue matching:** each venue market is listed separately. Matching the same game across Kalshi and Polymarket into one blended price is a natural extension of `feed.mjs`.
+* **Cross-venue matching:** many games trade on both venues (Kalshi says "Buffalo", Polymarket says "Sabres"), so they show up twice. Matching the same game across Kalshi and Polymarket into one blended price is a natural extension of `feed.mjs`.
 * **Compliance:** leveraged sports wagering is heavily regulated in most places. This is a testnet capstone using mock USDC only.

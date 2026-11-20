@@ -1,20 +1,52 @@
-// Kalshi adapter — public Trade API v2 market data (no auth needed for reads).
-// Docs: https://docs.kalshi.com  — for tick-level data, use the authenticated WebSocket
-// (wss://api.elections.kalshi.com/trade-api/ws/v2, channel "ticker") instead of polling.
-const BASE = process.env.KALSHI_API_URL || "https://api.elections.kalshi.com/trade-api/v2";
-// Game-winner series. Add more from https://kalshi.com/sports (e.g. KXEPLGAME, KXUCLGAME).
-const SERIES = (process.env.KALSHI_SERIES || "KXNBAGAME,KXNFLGAME,KXNHLGAME,KXMLBGAME,KXNCAAFGAME,KXNCAAMBGAME").split(",");
+// Kalshi adapter — public Trade API v2 market data (no auth needed for reads). Docs: https://docs.kalshi.com
+// Kalshi lists one binary market per team ("Tampa Bay wins?"), grouped under an event. For two-team
+// games we merge the pair into one market and combine both order books:
+//   bid(A) = max(bid A, 1 - ask B)     ask(A) = min(ask A, 1 - bid B)
+// Soccer events (team / Tie / team) stay as separate binary markets.
+// For tick-level data use the authenticated WebSocket (channel "ticker") instead of polling.
+import { gameMs } from "./leagues.mjs";
 
+const BASE = process.env.KALSHI_API_URL || "https://api.elections.kalshi.com/trade-api/v2";
+const SERIES = (process.env.KALSHI_SERIES || "KXNBAGAME,KXNFLGAME,KXNHLGAME,KXMLBGAME,KXNCAAFGAME,KXNCAAMBGAME,KXEPLGAME").split(",");
+const LOOKAHEAD_H = Number(process.env.KALSHI_LOOKAHEAD_HOURS || 36);
 const LEAGUE = (s) => s.replace(/^KX/, "").replace(/GAME$/, "");
-// Kalshi has moved from integer cents (yes_bid: 56) to dollar strings (yes_bid_dollars: "0.5600"); handle both.
-const px = (m, k) => {
-  if (m[`${k}_dollars`] != null) return Number(m[`${k}_dollars`]);
-  if (m[k] != null) return Number(m[k]) / 100;
-  return null;
-};
+
+const d = (v) => (v == null || v === "" ? null : Number(v));
+const r4 = (v) => (v == null ? null : Math.round(v * 1e4) / 1e4);
+// Newer API: *_dollars strings; older: integer cents.
+const px = (m, k) => (m[`${k}_dollars`] != null ? d(m[`${k}_dollars`]) : m[k] != null ? m[k] / 100 : null);
+const vol = (m) => d(m.volume_24h_fp) ?? d(m.volume_24h) ?? 0;
+
+// Markets we've shown that later drop out of status=open: look up their result for resolution.
+const tracked = new Map(); // ticker -> normalised market
+async function lookupResults(openTickers, signal) {
+  const out = [];
+  const gone = [...tracked.keys()].filter((t) => !openTickers.has(t)).slice(0, 10);
+  for (const t of gone) {
+    try {
+      const res = await fetch(`${BASE}/markets/${t}`, { signal });
+      if (!res.ok) continue;
+      const { market } = await res.json();
+      const prev = tracked.get(t);
+      if (market?.result === "yes" || market?.result === "no") {
+        out.push({ ...prev, resolved: true, result: market.result, live: false });
+      }
+      if (["settled", "finalized", "determined"].includes(market?.status) || market?.result) tracked.delete(t);
+    } catch { /* retry next poll */ }
+  }
+  return out;
+}
+
+function eventTitle(eventTicker, a, b) {
+  // KXNFLGAME-26NOV30CARTB → "CARTB": the first code listed is the away team.
+  const code = (eventTicker.split("-")[1] || "").slice(7);
+  const suf = (m) => m.ticker.split("-").pop();
+  const [away, home] = code.startsWith(suf(b)) ? [b, a] : [a, b];
+  return { title: `${away.yes_sub_title} @ ${home.yes_sub_title}`, away, home };
+}
 
 export async function fetchKalshi({ signal } = {}) {
-  const out = [];
+  const raw = [];
   for (const series of SERIES) {
     let cursor = "";
     do {
@@ -22,31 +54,72 @@ export async function fetchKalshi({ signal } = {}) {
       const res = await fetch(url, { signal, headers: { accept: "application/json" } });
       if (!res.ok) throw new Error(`kalshi ${series}: HTTP ${res.status}`);
       const body = await res.json();
-      for (const m of body.markets || []) {
-        const bid = px(m, "yes_bid"), ask = px(m, "yes_ask"), last = px(m, "last_price");
-        out.push({
-          source: "kalshi",
-          ticker: m.ticker,
-          league: LEAGUE(series),
-          title: m.title,
-          question: m.title,
-          // Each Kalshi game market is "Will <team> win?" — YES = that team.
-          yesLabel: m.yes_sub_title || "Yes",
-          noLabel: m.no_sub_title || "No",
-          bid: bid || null, ask: ask || null, last: last || null,
-          indicative: null,
-          volume: Number(m.volume_24h ?? m.volume ?? 0),
-          liquidity: Number(m.liquidity_dollars ?? (m.liquidity ?? 0) / 100),
-          startTime: null,
-          closeTime: m.expected_expiration_time || m.close_time || null,
-          live: m.status === "active" || m.status === "open",
-          resolved: m.status === "settled" || m.status === "finalized",
-          result: m.result || null,
-          url: `https://kalshi.com/markets/${m.event_ticker || m.ticker}`,
-        });
-      }
+      for (const m of body.markets || []) raw.push({ ...m, _series: series });
       cursor = body.cursor || "";
     } while (cursor);
   }
+
+  const now = Date.now();
+  const horizon = now + LOOKAHEAD_H * 3600_000;
+  const byEvent = new Map();
+  for (const m of raw) {
+    const list = byEvent.get(m.event_ticker) || [];
+    list.push(m);
+    byEvent.set(m.event_ticker, list);
+  }
+
+  const out = [];
+  const openTickers = new Set();
+  for (const [eventTicker, ms] of byEvent) {
+    const league = LEAGUE(ms[0]._series);
+    // expected_expiration_time ≈ when the game is expected to finish.
+    const end = new Date(ms[0].expected_expiration_time || ms[0].close_time).getTime();
+    const start = end - gameMs(league);
+    if (start > horizon) continue;
+    const live = now >= start && now <= end + 3600_000;
+    const base = (m) => ({
+      source: "kalshi", league,
+      startTime: new Date(start).toISOString(),
+      closeTime: new Date(end).toISOString(),
+      live, resolved: false, result: null, indicative: null, liquidity: 0,
+      url: `https://kalshi.com/markets/${ms[0]._series.toLowerCase()}/${eventTicker.toLowerCase()}`,
+    });
+
+    const teams = ms.filter((m) => m.yes_sub_title !== "Tie");
+    if (ms.length === 2 && teams.length === 2) {
+      const { title, away, home } = eventTitle(eventTicker, teams[0], teams[1]);
+      const bA = px(away, "yes_bid"), aA = px(away, "yes_ask"), bH = px(home, "yes_bid"), aH = px(home, "yes_ask");
+      const bid = Math.max(bA ?? 0, aH != null && aH > 0 ? 1 - aH : 0);
+      const ask = Math.min(aA && aA > 0 ? aA : 1, bH != null ? 1 - bH : 1);
+      const lastA = px(away, "last_price"), lastH = px(home, "last_price");
+      const q = {
+        ...base(away), ticker: away.ticker, title, question: `Will ${away.yes_sub_title} win?`,
+        yesLabel: away.yes_sub_title, noLabel: home.yes_sub_title,
+        bid: r4(bid) || null, ask: ask < 1 ? r4(ask) : null,
+        last: lastA > 0 ? lastA : lastH > 0 ? r4(1 - lastH) : null,
+        volume: vol(away) + vol(home),
+      };
+      out.push(q);
+      openTickers.add(away.ticker);
+      tracked.set(away.ticker, q);
+    } else {
+      for (const m of ms) {
+        const last = px(m, "last_price");
+        const q = {
+          ...base(m), ticker: m.ticker,
+          title: teams.map((x) => x.yes_sub_title).join(" vs "),
+          question: m.title,
+          yesLabel: m.yes_sub_title === "Tie" ? "Draw" : m.yes_sub_title,
+          noLabel: m.yes_sub_title === "Tie" ? "No draw" : `Not ${m.yes_sub_title}`,
+          bid: px(m, "yes_bid") || null, ask: px(m, "yes_ask") || null, last: last > 0 ? last : null,
+          volume: vol(m),
+        };
+        out.push(q);
+        openTickers.add(m.ticker);
+        tracked.set(m.ticker, q);
+      }
+    }
+  }
+  out.push(...(await lookupResults(openTickers, signal)));
   return out;
 }

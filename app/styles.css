@@ -69,7 +69,7 @@ input { font: inherit; color: var(--text); }
 .mkt:hover { background: rgba(255,255,255,.03); }
 .mkt.sel { border-color: #3a4a12; background: rgba(198,255,61,.05); }
 .mkt .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mkt .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.mkt .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; min-width: 0; }
 .mkt .tag { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1a2230; color: var(--accent2); }
 .mkt .live { color: var(--down); font-weight: 700; }
 .mkt .live::before { content: "● "; animation: pulse 1.2s infinite; }
@@ -164,3 +164,7 @@ dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align
   .big-prices { margin-left: 0; width: 100%; }
   .bp { flex: 1; min-width: 0; }
 }
+.mkt .score { font-family: var(--mono); color: var(--text); }
+.mkt .live { white-space: nowrap; }
+.mkt .meta canvas { flex: none; margin-left: auto; }
+.live-score { font-family: var(--mono); color: var(--down); font-weight: 600; }
