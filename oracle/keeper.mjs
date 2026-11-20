@@ -3,8 +3,9 @@
 //
 // MegaETH's ~10ms mini-blocks make sub-second price pushes practical, which is what keeps
 // liquidation prices honest during a live game.
-import { Contract, JsonRpcProvider, NonceManager, Wallet } from "ethers";
+import { Contract } from "ethers";
 import { readFileSync } from "node:fs";
+import { MegaTxSender, megaProvider, withBackoff } from "./megaeth.mjs";
 
 const ORACLE_ABI = [
   "function pushPrices(bytes32[] ids, uint64[] yesPrices)",
@@ -21,6 +22,7 @@ const EXCHANGE_ABI = [
   "function nextPositionId() view returns (uint256)",
   "function positions(uint256) view returns (address trader, bytes32 marketId, uint8 side, bool open, uint64 entryPrice, uint64 openedAt, uint128 collateral, uint128 size, uint128 reserved)",
   "function isLiquidatable(uint256) view returns (bool)",
+  "function scanPositions(uint256 fromId, uint256 toId) view returns (uint256[] liquidatable, uint256[] settleable)",
   "function liquidate(uint256)",
   "function settle(uint256)",
   "function maxPriceAge() view returns (uint256)",
@@ -31,12 +33,16 @@ const toE6 = (p) => BigInt(Math.round(Math.min(1, Math.max(0, p)) * 1e6));
 
 export async function startKeeper({ feed, deploymentFile, privateKey, log = console.log }) {
   const d = JSON.parse(readFileSync(deploymentFile, "utf8"));
-  const provider = new JsonRpcProvider(process.env.RPC_URL || d.rpcUrl, d.chainId);
-  const signer = new NonceManager(new Wallet(privateKey, provider));
-  const me = await signer.getAddress();
-  const oracle = new Contract(d.oracle, ORACLE_ABI, signer);
-  const ex = new Contract(d.exchange, EXCHANGE_ABI, signer);
-
+  const provider = megaProvider(process.env.RPC_URL || d.rpcUrl, d.chainId);
+  const chainId = Number((await provider.getNetwork()).chainId);
+  if (chainId !== d.chainId) throw new Error(`RPC is chain ${chainId}, deployment is for chain ${d.chainId}`);
+  const sender = new MegaTxSender({ privateKey, provider, chainId, log });
+  const me = sender.address;
+  // Reads go through the provider; writes go through the MegaETH sender.
+  const oracle = new Contract(d.oracle, ORACLE_ABI, provider);
+  const ex = new Contract(d.exchange, EXCHANGE_ABI, provider);
+  const send = (c, m, a) => sender.send(c, m, a);
+  const explorer = (h) => (d.explorerUrl ? `${d.explorerUrl}/tx/${h}` : h);
   const isOwner = (await ex.owner()).toLowerCase() === me.toLowerCase();
   const autoList = isOwner && process.env.AUTO_LIST !== "0";
   const maxLevX = Number(process.env.LIST_MAX_LEVERAGE || 10);
@@ -49,13 +55,15 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
   const resolved = new Set();
   let maxJump = await oracle.maxJump();
   let maxAge = Number(await ex.maxPriceAge());
-  const state = { address: me, isOwner, autoList, pushes: 0, liquidations: 0, lastError: null, listed };
+  const state = { address: me, isOwner, autoList, pushes: 0, liquidations: 0, settlements: 0, lastPushMs: null, lastError: null, listed, chainId };
+  const bal = await provider.getBalance(me);
+  log(`[keeper] balance ${Number(bal) / 1e18} ETH${bal === 0n && d.faucetUrl ? ` — fund it at ${d.faucetUrl}` : ""}`);
 
   log(`[keeper] ${me} on chain ${d.chainId} — owner=${isOwner} autoList=${autoList} push every ${pushMs}ms`);
 
   async function syncListed() {
-    const n = Number(await ex.marketCount());
-    for (let i = listed.size; i < n; i++) listed.add(await ex.marketIds(i));
+    const n = Number(await withBackoff(() => ex.marketCount()));
+    for (let i = listed.size; i < n; i++) listed.add(await withBackoff(() => ex.marketIds(i)));
   }
 
   async function listNew() {
@@ -70,9 +78,9 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
       const label = `${m.league}: ${m.title} — ${m.yesLabel}`.slice(0, 120);
       try {
         // Seed the price first so the market is immediately tradable.
-        await (await oracle.pushPrices([m.marketId], [toE6(m.price)])).wait();
+        await send(oracle, "pushPrices", [[m.marketId], [toE6(m.price)]]);
         onchain.set(m.marketId, toE6(m.price));
-        await (await ex.listMarket(m.marketId, label, maxLevX * 100, cutoff, maxOI)).wait();
+        await send(ex, "listMarket", [m.marketId, label, maxLevX * 100, cutoff, maxOI]);
         listed.add(m.marketId);
         log(`[keeper] listed ${label}`);
       } catch (e) {
@@ -104,16 +112,16 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
     }
     if (!ids.length) return;
     try {
+      const t0 = Date.now();
       for (let i = 0; i < ids.length; i += 50) {
-        const tx = await oracle.pushPrices(ids.slice(i, i + 50), prices.slice(i, i + 50));
-        await tx.wait();
+        await send(oracle, "pushPrices", [ids.slice(i, i + 50), prices.slice(i, i + 50)]);
       }
+      state.lastPushMs = Date.now() - t0;
       ids.forEach((id, i) => { onchain.set(id, prices[i]); const m = feed.markets.get(id); if (m) m._pushedAt = nowS; });
       state.pushes += ids.length;
     } catch (e) {
       state.lastError = e.shortMessage || e.message;
       log(`[keeper] push failed: ${state.lastError}`);
-      signer.reset();
     }
   }
 
@@ -124,8 +132,8 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
       const m = feed.markets.get(id);
       if (!m?.resolved || !m.result) continue;
       try {
-        const [isRes] = await oracle.getResolution(id);
-        if (!isRes) await (await oracle.resolve(id, m.result === "yes")).wait();
+        const [isRes] = await withBackoff(() => oracle.getResolution(id));
+        if (!isRes) await send(oracle, "resolve", [id, m.result === "yes"]);
         resolved.add(id);
         log(`[keeper] resolved ${m.title}: ${m.result === "yes" ? m.yesLabel : m.noLabel} won`);
       } catch (e) {
@@ -134,25 +142,25 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
     }
   }
 
-  const closedPositions = new Set();
+  // One eth_call per 500 positions (public RPC allows ~20 eth_call/s per IP).
+  let scanFrom = 1;
   async function scanPositions() {
-    const next = Number(await ex.nextPositionId());
-    for (let i = 1; i < next; i++) {
-      if (closedPositions.has(i)) continue;
-      const p = await ex.positions(i);
-      if (!p.open) { closedPositions.add(i); continue; }
-      try {
-        if (resolved.has(p.marketId)) {
-          await (await ex.settle(i)).wait();
-          log(`[keeper] settled #${i}`);
-        } else if (await ex.isLiquidatable(i)) {
-          await (await ex.liquidate(i)).wait();
+    const next = Number(await withBackoff(() => ex.nextPositionId()));
+    for (let from = scanFrom; from < next; from += 500) {
+      const [liq, settle] = await withBackoff(() => ex.scanPositions(from, from + 499));
+      for (const id of settle) {
+        try {
+          const r = await send(ex, "settle", [id]);
+          state.settlements++;
+          log(`[keeper] settled #${id} ${explorer(r.transactionHash)}`);
+        } catch (e) { log(`[keeper] settle #${id}: ${e.shortMessage || e.message}`); }
+      }
+      for (const id of liq) {
+        try {
+          const r = await send(ex, "liquidate", [id]);
           state.liquidations++;
-          log(`[keeper] liquidated #${i}`);
-        }
-      } catch (e) {
-        log(`[keeper] position #${i}: ${e.shortMessage || e.message}`);
-        signer.reset();
+          log(`[keeper] liquidated #${id} ${explorer(r.transactionHash)}`);
+        } catch (e) { log(`[keeper] liquidate #${id}: ${e.shortMessage || e.message}`); }
       }
     }
   }
@@ -172,8 +180,8 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
       await listNew();
       await resolveFinished();
       await scanPositions();
-      maxJump = await oracle.maxJump();
-      maxAge = Number(await ex.maxPriceAge());
+      maxJump = await withBackoff(() => oracle.maxJump());
+      maxAge = Number(await withBackoff(() => ex.maxPriceAge()));
     } catch (e) {
       state.lastError = e.shortMessage || e.message;
       log(`[keeper] loop error: ${state.lastError}`);

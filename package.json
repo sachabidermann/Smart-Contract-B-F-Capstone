@@ -11,7 +11,8 @@
     "deploy:megaeth": "hardhat run scripts/deploy.js --network megaeth",
     "markets:megaeth": "hardhat run scripts/list-markets.js --network megaeth",
     "server": "NODE_USE_ENV_PROXY=1 NODE_NO_WARNINGS=1 node oracle/server.mjs",
-    "sim": "SIMULATE=1 node oracle/server.mjs"
+    "sim": "SIMULATE=1 node oracle/server.mjs",
+    "simulate:megaeth": "hardhat compile --quiet && NODE_USE_ENV_PROXY=1 NODE_NO_WARNINGS=1 node scripts/megaeth/simulate.mjs"
   },
   "license": "MIT",
   "devDependencies": {

@@ -1,5 +1,5 @@
 // Deploys MockUSDC + OutcomePriceOracle + LeveragedOutcomeExchange and seeds the LP pool.
-//   DEPLOYER_KEY=0x... npx hardhat run scripts/deploy.js --network megaeth
+//   npm run deploy:megaeth            (reads DEPLOYER_KEY from .env)
 // Optional env: KEEPER_ADDRESS (defaults to deployer), SEED_LIQUIDITY (USDC, default 250000)
 const fs = require("fs");
 const path = require("path");
@@ -9,22 +9,30 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   const keeper = process.env.KEEPER_ADDRESS || deployer.address;
   const seed = ethers.parseUnits(process.env.SEED_LIQUIDITY || "250000", 6);
+  if (!deployer) throw new Error("No deployer account — set DEPLOYER_KEY in .env");
   const { chainId } = await ethers.provider.getNetwork();
+  const isMega = Number(chainId) === 6343 || Number(chainId) === 4326;
+  const explorer = Number(chainId) === 6343 ? "https://testnet-mega.etherscan.io" : Number(chainId) === 4326 ? "https://mega.etherscan.io" : null;
+  const link = (kind, x) => (explorer ? `${explorer}/${kind}/${x}` : x);
+  const balance = await ethers.provider.getBalance(deployer.address);
   console.log(`Network ${network.name} (chain ${chainId}) — deployer ${deployer.address}`);
-  console.log(`Balance: ${ethers.formatEther(await ethers.provider.getBalance(deployer.address))} ETH`);
+  console.log(`Balance: ${ethers.formatEther(balance)} ETH`);
+  if (balance === 0n) {
+    throw new Error(isMega ? `Deployer has no ETH. Get testnet ETH at https://testnet.megaeth.com for ${deployer.address}` : "Deployer has no ETH");
+  }
 
   const usdc = await (await ethers.getContractFactory("MockUSDC")).deploy();
   await usdc.waitForDeployment();
-  console.log("MockUSDC               ", await usdc.getAddress());
+  console.log("MockUSDC                ", link("address", await usdc.getAddress()));
 
   const oracle = await (await ethers.getContractFactory("OutcomePriceOracle")).deploy(deployer.address);
   await oracle.waitForDeployment();
-  console.log("OutcomePriceOracle     ", await oracle.getAddress());
+  console.log("OutcomePriceOracle      ", link("address", await oracle.getAddress()));
 
   const ex = await (await ethers.getContractFactory("LeveragedOutcomeExchange")).deploy(
     deployer.address, await usdc.getAddress(), await oracle.getAddress());
   await ex.waitForDeployment();
-  console.log("LeveragedOutcomeExchange", await ex.getAddress());
+  console.log("LeveragedOutcomeExchange", link("address", await ex.getAddress()));
 
   await (await oracle.setKeeper(keeper, true)).wait();
   console.log("Keeper allowed:", keeper);
@@ -49,8 +57,14 @@ async function main() {
     usdc: await usdc.getAddress(),
     oracle: await oracle.getAddress(),
     exchange: await ex.getAddress(),
+    explorerUrl: explorer,
+    faucetUrl: Number(chainId) === 6343 ? "https://testnet.megaeth.com" : null,
+    wsUrl: Number(chainId) === 6343 ? "wss://carrot.megaeth.com/ws" : null,
+    networkName: Number(chainId) === 6343 ? "MegaETH Testnet" : network.name,
     deployedAt: new Date().toISOString(),
   };
+  const spent = balance - (await ethers.provider.getBalance(deployer.address));
+  console.log(`Gas spent: ${ethers.formatEther(spent)} ETH`);
   const file = path.join(__dirname, "..", "deployments", `${network.name}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   console.log("Wrote", path.relative(process.cwd(), file));

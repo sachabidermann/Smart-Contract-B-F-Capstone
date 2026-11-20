@@ -54,7 +54,7 @@ Example: you back the Lakers at 50¢ with 10x leverage and 5% maintenance margin
 
 ```bash
 npm install
-npm test                 # 11 contract tests
+npm test                 # 12 contract tests
 npm run sim              # UI with simulated live games → http://localhost:8787
 npm run server           # live Kalshi + Polymarket (falls back to sim if unreachable)
                          # behind an HTTPS proxy, Node's fetch needs NODE_USE_ENV_PROXY=1 (set by the npm script)
@@ -66,17 +66,34 @@ With no contracts deployed, the UI runs in **paper mode**: a $10k balance, live 
 
 ### Deploy to MegaETH testnet
 
-1. Get testnet ETH from the MegaETH faucet for a **fresh, testnet-only** key.
-2. `cp .env.example .env`, then fill in `DEPLOYER_KEY` and `KEEPER_KEY` (the same key is fine). Check the RPC URL and chain ID (defaults: `https://carrot.megaeth.com/rpc`, `6342`) against [docs.megaeth.com](https://docs.megaeth.com).
-3. Deploy and seed the pool:
-   ```bash
-   npm run deploy:megaeth     # writes deployments/megaeth.json, seeds 250k mUSDC
-   npm run server             # starts feed + keeper; keeper lists live games on-chain
-   npm run markets:megaeth    # inspect listed markets / oracle prices
-   ```
-4. Open the UI, click **Connect wallet** (it adds or switches to MegaETH), hit **Faucet** for mUSDC, and trade.
+| | |
+|---|---|
+| Network | MegaETH Testnet, chain ID **6343** |
+| RPC | `https://carrot.megaeth.com/rpc` (WebSocket `wss://carrot.megaeth.com/ws`) |
+| Explorer | https://testnet-mega.etherscan.io |
+| Faucet | https://testnet.megaeth.com (1 ETH per 24h) |
 
-MegaETH's millisecond blocks are why this design works. The keeper pushes prices every second (`PUSH_INTERVAL_MS`), so on-chain prices and liquidation checks stay close to the live game.
+1. **Dry run first, no wallet needed:** `npm run simulate:megaeth` deploys and runs the full lifecycle (fund pool, push prices, list, open, liquidate, resolve, settle) on the live MegaETH EVM through `eth_callMany`. It also prints real gas costs; a full deploy is about 0.0002 ETH.
+2. Create a **fresh, testnet-only** key and get testnet ETH for it from the faucet.
+3. `cp .env.example .env`, then set `DEPLOYER_KEY` and `KEEPER_KEY` (the same key is fine).
+4. Deploy and run:
+   ```bash
+   npm run deploy:megaeth     # writes deployments/megaeth.json, seeds 250k mUSDC, prints explorer links
+   npm run server             # feed + keeper; the keeper lists live games on-chain and pushes prices every second
+   npm run markets:megaeth    # inspect listed markets and oracle prices
+   ```
+5. Open http://localhost:8787 and click **Connect wallet** (it adds or switches to MegaETH Testnet). Hit **Faucet** for mUSDC, then trade.
+
+#### How it's tuned for MegaETH
+
+| MegaETH behaviour | What the code does |
+|---|---|
+| Dual gas model: storage gas on top of compute gas, which local EVMs can't see | Gas is always estimated by the MegaETH RPC, plus 20–25% headroom. Hardhat's `gasMultiplier` is 1.2. |
+| Fixed 0.001 gwei base fee, 0 tip | The keeper reads fees from the chain and never falls back to ethers' 1 gwei default tip, which would cost about 1,000× more. |
+| 10ms mini-blocks | The keeper submits with `realtime_sendRawTransaction`, which returns the receipt in the same call. A price push takes tens of milliseconds instead of waiting on ethers' 4s receipt polling. The wallet UI polls every 250ms. |
+| Public RPC allows about 20 `eth_call`/s per IP | `scanPositions` and `getTraderPositions` return what the keeper and UI need in one call each. Reads back off on HTTP 429 / `-32005`. |
+| Reading `block.timestamp` or oracle data caps a transaction at 20M compute gas | Every trading function uses well under 1M compute gas. |
+| 98/100 gas forwarding, 512 KB code limit | No gas-forwarding math in the contracts, and the largest contract is about 13 KB. |
 
 ### Local chain
 

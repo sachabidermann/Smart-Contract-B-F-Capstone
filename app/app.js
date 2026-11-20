@@ -144,6 +144,7 @@ const EX_ABI = [
   "function closePosition(uint256 id, uint256 minExit)",
   "function addCollateral(uint256 id, uint256 amount)",
   "function traderPositions(address) view returns (uint256[])",
+  "function getTraderPositions(address trader, uint256 offset, uint256 limit) view returns (tuple(uint256 id, tuple(address trader, bytes32 marketId, uint8 side, bool open, uint64 entryPrice, uint64 openedAt, uint128 collateral, uint128 size, uint128 reserved) position, uint256 liqPrice)[])",
   "function positions(uint256) view returns (address trader, bytes32 marketId, uint8 side, bool open, uint64 entryPrice, uint64 openedAt, uint128 collateral, uint128 size, uint128 reserved)",
   "function liquidationPrice(uint256) view returns (uint256)",
   "function markets(bytes32) view returns (bool listed, bool paused, uint32 maxLeverage, uint64 tradingCutoff, uint64 minPrice, uint64 maxPrice, uint256 openInterest, uint256 maxOpenInterest, string label)",
@@ -170,10 +171,18 @@ async function connectWallet() {
     if (e.code !== 4902) throw e;
     await window.ethereum.request({
       method: "wallet_addEthereumChain",
-      params: [{ chainId: hexId, chainName: "MegaETH Testnet", rpcUrls: [d.rpcUrl], nativeCurrency: { name: "MegaETH Testnet Ether", symbol: "ETH", decimals: 18 } }],
+      params: [{
+        chainId: hexId,
+        chainName: d.networkName || "MegaETH Testnet",
+        rpcUrls: [d.rpcUrl],
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        ...(d.explorerUrl ? { blockExplorerUrls: [d.explorerUrl] } : {}),
+      }],
     });
   }
-  const provider = new BrowserProvider(window.ethereum);
+  const provider = new BrowserProvider(window.ethereum, d.chainId);
+  // MegaETH confirms in ~10ms mini-blocks; ethers' default 4s receipt polling would hide that.
+  provider.pollingInterval = 250;
   const signer = await provider.getSigner();
   S.chain = {
     provider, signer, address: await signer.getAddress(),
@@ -182,7 +191,7 @@ async function connectWallet() {
     positions: [], balance: 0, marketInfo: new Map(),
   };
   S.mode = "chain";
-  $("modePill").textContent = `MegaETH · ${S.chain.address.slice(0, 6)}…${S.chain.address.slice(-4)}`;
+  $("modePill").textContent = `${(d.networkName || "Chain " + d.chainId).replace(" Testnet", "")} · ${S.chain.address.slice(0, 6)}…${S.chain.address.slice(-4)}`;
   $("modePill").classList.add("chain");
   $("connectBtn").textContent = "Connected";
   $("connectBtn").disabled = true;
@@ -190,7 +199,10 @@ async function connectWallet() {
   window.ethereum.on?.("accountsChanged", () => location.reload());
   await refreshChain();
   setInterval(refreshChain, 4000);
-  toast("Wallet connected to MegaETH testnet", "good");
+  const eth = await provider.getBalance(S.chain.address);
+  toast(eth === 0n && d.faucetUrl
+    ? `Connected. You need testnet ETH for gas: <a href="${d.faucetUrl}" target="_blank" rel="noopener">MegaETH faucet ↗</a>`
+    : "Wallet connected to MegaETH testnet", eth === 0n ? "bad" : "good");
 }
 
 async function refreshChain() {
@@ -198,24 +210,31 @@ async function refreshChain() {
   if (!c) return;
   try {
     c.balance = Number(await c.usdc.balanceOf(c.address)) / 1e6;
-    const ids = await c.ex.traderPositions(c.address);
     const prevOpen = new Set(c.positions.filter((p) => p.status === "open").map((p) => p.id));
-    c.positions = await Promise.all([...ids].reverse().slice(0, 50).map(async (id) => {
-      const r = await c.ex.positions(id);
-      const liq = Number(await c.ex.liquidationPrice(id)) / 1e6;
+    // One eth_call for the 50 newest positions (public MegaETH RPC allows ~20 eth_call/s per IP).
+    const rows = await c.ex.getTraderPositions(c.address, 0, 50);
+    c.positions = rows.map(({ id, position: r, liqPrice }) => {
       const m = S.markets.get(r.marketId);
+      const side = Number(r.side) === 0 ? "YES" : "NO";
       return {
-        id: Number(id), marketId: r.marketId, side: Number(r.side) === 0 ? "YES" : "NO",
-        label: m?.title || r.marketId.slice(0, 10), team: m ? (Number(r.side) === 0 ? m.yesLabel : m.noLabel) : "",
+        id: Number(id), marketId: r.marketId, side,
+        label: m?.title || r.marketId.slice(0, 10), team: m ? (side === "YES" ? m.yesLabel : m.noLabel) : "",
         entry: Number(r.entryPrice) / 1e6, size: Number(r.size) / 1e6, collateral: Number(r.collateral) / 1e6,
-        leverage: Number(r.size) * Number(r.entryPrice) / 1e6 / Number(r.collateral), liq, status: r.open ? "open" : "closed",
+        leverage: (Number(r.size) * Number(r.entryPrice)) / 1e6 / Number(r.collateral),
+        liq: Number(liqPrice) / 1e6, status: r.open ? "open" : "closed",
       };
-    }));
+    });
     for (const p of c.positions) if (prevOpen.has(p.id) && p.status !== "open") toast(`Position #${p.id} closed on-chain (${p.team})`, "");
     if (S.selected && !c.marketInfo.has(S.selected)) c.marketInfo.set(S.selected, await c.ex.markets(S.selected));
   } catch (e) { console.warn(e); }
   scheduleRender();
 }
+
+const txLink = (r) => {
+  const base = S.config?.deployment?.explorerUrl;
+  const h = r?.hash || r?.transactionHash;
+  return base && h ? ` · <a href="${base}/tx/${h}" target="_blank" rel="noopener">view tx ↗</a>` : "";
+};
 
 async function chainOpen(m, q, lev) {
   const c = S.chain;
@@ -227,17 +246,18 @@ async function chainOpen(m, q, lev) {
     }
     const maxEntry = BigInt(Math.min(1e6, Math.round(q.entry * 1.02 * 1e6))); // 2% slippage
     toast("Sending openPosition…");
+    const t0 = performance.now();
     const tx = await c.ex.openPosition(m.marketId, S.side === "YES" ? 0 : 1, raw, BigInt(Math.round(lev * 100)), maxEntry);
-    await tx.wait();
-    toast(`Opened <b>${lev}x ${S.side === "YES" ? m.yesLabel : m.noLabel}</b> on MegaETH`, "good");
+    const rc = await tx.wait();
+    toast(`Opened <b>${lev}x ${S.side === "YES" ? m.yesLabel : m.noLabel}</b> on MegaETH in ${((performance.now() - t0) / 1000).toFixed(1)}s${txLink(rc)}`, "good");
     refreshChain();
   } catch (e) { toast(`Tx failed: ${e.shortMessage || e.reason || e.message}`, "bad"); }
 }
 
 async function chainClose(id) {
   try {
-    await (await S.chain.ex.closePosition(id, 0)).wait();
-    toast(`Closed #${id}`, "good");
+    const rc = await (await S.chain.ex.closePosition(id, 0)).wait();
+    toast(`Closed #${id}${txLink(rc)}`, "good");
     refreshChain();
   } catch (e) { toast(`Close failed: ${e.shortMessage || e.message}`, "bad"); }
 }
@@ -550,7 +570,7 @@ $("openBtn").addEventListener("click", () => {
 });
 $("connectBtn").addEventListener("click", () => connectWallet().catch((e) => toast(e.message, "bad")));
 $("faucetBtn").addEventListener("click", async () => {
-  try { await (await S.chain.usdc.faucet(S.chain.address, 10_000n * 1_000_000n)).wait(); toast("+10,000 mUSDC", "good"); refreshChain(); }
+  try { const rc = await (await S.chain.usdc.faucet(S.chain.address, 10_000n * 1_000_000n)).wait(); toast(`+10,000 mUSDC${txLink(rc)}`, "good"); refreshChain(); }
   catch (e) { toast(e.shortMessage || e.message, "bad"); }
 });
 window.addEventListener("resize", scheduleRender);

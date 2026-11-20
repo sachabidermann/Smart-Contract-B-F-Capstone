@@ -382,6 +382,63 @@ contract LeveragedOutcomeExchange is Ownable, ReentrancyGuard {
         liqPrice = liquidationPrice(id);
     }
 
+    struct PositionView {
+        uint256 id;
+        Position position;
+        uint256 liqPrice;
+    }
+
+    /// @notice Keeper helper: one eth_call finds every position in [fromId, toId] that can be
+    ///         liquidated or settled. Keeps keepers well under public RPC read limits.
+    function scanPositions(uint256 fromId, uint256 toId)
+        external
+        view
+        returns (uint256[] memory liquidatable, uint256[] memory settleable)
+    {
+        uint256 last = nextPositionId - 1;
+        if (toId > last) toId = last;
+        if (fromId == 0) fromId = 1;
+        uint256 n = toId >= fromId ? toId - fromId + 1 : 0;
+        liquidatable = new uint256[](n);
+        settleable = new uint256[](n);
+        uint256 nl;
+        uint256 ns;
+        for (uint256 id = fromId; id <= toId; ++id) {
+            Position storage p = positions[id];
+            if (!p.open) continue;
+            (bool resolved,) = oracle.getResolution(p.marketId);
+            if (resolved) {
+                settleable[ns++] = id;
+                continue;
+            }
+            (uint64 yes, uint64 updatedAt) = oracle.getPrice(p.marketId);
+            if (updatedAt == 0 || block.timestamp - updatedAt > maxPriceAge) continue;
+            if (_isLiquidatable(p, p.side == Side.YES ? yes : PRICE - yes)) liquidatable[nl++] = id;
+        }
+        assembly {
+            mstore(liquidatable, nl)
+            mstore(settleable, ns)
+        }
+    }
+
+    /// @notice UI helper: a trader's newest positions (skipping `offset`), with liquidation prices,
+    ///         in one eth_call.
+    function getTraderPositions(address trader, uint256 offset, uint256 limit)
+        external
+        view
+        returns (PositionView[] memory out)
+    {
+        uint256[] storage ids = _traderPositions[trader];
+        uint256 total = ids.length;
+        if (offset >= total) return new PositionView[](0);
+        uint256 n = total - offset < limit ? total - offset : limit;
+        out = new PositionView[](n);
+        for (uint256 i; i < n; ++i) {
+            uint256 id = ids[total - 1 - offset - i];
+            out[i] = PositionView({id: id, position: positions[id], liqPrice: liquidationPrice(id)});
+        }
+    }
+
     function traderPositions(address trader) external view returns (uint256[] memory) {
         return _traderPositions[trader];
     }

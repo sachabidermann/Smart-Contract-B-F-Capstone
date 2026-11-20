@@ -141,4 +141,22 @@ describe("LeveragedOutcomeExchange", () => {
     await ex.connect(alice).addCollateral(1, U(100));
     expect(await ex.liquidationPrice(1)).to.be.lessThan(l0);
   });
+
+  it("scanPositions and getTraderPositions batch reads for keepers and the UI", async () => {
+    await ex.connect(alice).openPosition(MID, YES, U(100), 1000, P(1));
+    await ex.connect(alice).openPosition(MID, YES, U(100), 200, P(1));
+    await ex.connect(bob).openPosition(MID, NO, U(100), 500, P(1));
+    let [liq, settle] = await ex.scanPositions(1, 100);
+    expect(liq.length).to.equal(0);
+    await push(0.47); // below 10x liq (~0.4737), above 2x liq
+    [liq, settle] = await ex.scanPositions(1, 100);
+    expect(liq.map(Number)).to.deep.equal([1]);
+    const views = await ex.getTraderPositions(alice.address, 0, 10);
+    expect(views.map((v) => Number(v.id))).to.deep.equal([2, 1]); // newest first
+    expect(views[1].liqPrice).to.equal(await ex.liquidationPrice(1));
+    expect((await ex.getTraderPositions(alice.address, 1, 10)).length).to.equal(1);
+    await oracle.resolve(MID, true);
+    [liq, settle] = await ex.scanPositions(1, 100);
+    expect(settle.map(Number)).to.deep.equal([1, 2, 3]);
+  });
 });
