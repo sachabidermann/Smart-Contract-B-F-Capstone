@@ -49,6 +49,7 @@ export async function fetchPolymarket({ signal } = {}) {
         out.push({
           source: "polymarket",
           ticker: m.conditionId || m.id,
+          yesToken: parse(m.clobTokenIds, [])[0] || null, // CLOB token for live order-book streaming
           league,
           title: ev.title,
           question: m.question,

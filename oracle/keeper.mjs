@@ -47,7 +47,7 @@ export async function startKeeper({ feed, deploymentFile, privateKey, log = cons
   const autoList = isOwner && process.env.AUTO_LIST !== "0";
   const maxLevX = Number(process.env.LIST_MAX_LEVERAGE || 10);
   const maxOI = BigInt(process.env.LIST_MAX_OI_USDC || 50_000) * 1_000_000n;
-  const pushMs = Number(process.env.PUSH_INTERVAL_MS || 1000);
+  const pushMs = Number(process.env.PUSH_INTERVAL_MS || 400);
   const cutoffBuffer = Number(process.env.LIST_CUTOFF_SECONDS || 300);
 
   const listed = new Set(); // marketIds listed on-chain

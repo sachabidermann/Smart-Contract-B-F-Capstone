@@ -170,3 +170,7 @@ dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align
 .live-score { font-family: var(--mono); color: var(--down); font-weight: 600; }
 .toast a { color: var(--accent2); }
 .fineprint a { color: var(--accent2); }
+
+.feeds { margin-top: 6px; gap: 14px; }
+.feed { font-size: 12px; color: var(--muted, #8a93a6); font-variant-numeric: tabular-nums; }
+.feed.ok { color: #3ddc97; } .feed.warn { color: #f5b942; } .feed.bad { color: #ff5c7a; }

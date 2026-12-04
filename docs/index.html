@@ -180,6 +180,10 @@ dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align
 .toast a { color: var(--accent2); }
 .fineprint a { color: var(--accent2); }
 
+.feeds { margin-top: 6px; gap: 14px; }
+.feed { font-size: 12px; color: var(--muted, #8a93a6); font-variant-numeric: tabular-nums; }
+.feed.ok { color: #3ddc97; } .feed.warn { color: #f5b942; } .feed.bad { color: #ff5c7a; }
+
 </style>
 </head>
 <body>
@@ -382,6 +386,7 @@ async function fetchPolymarket({ signal } = {}) {
         out.push({
           source: "polymarket",
           ticker: m.conditionId || m.id,
+          yesToken: parse(m.clobTokenIds, [])[0] || null, // CLOB token for live order-book streaming
           league,
           title: ev.title,
           question: m.question,
@@ -408,71 +413,211 @@ async function fetchPolymarket({ signal } = {}) {
   return out;
 }
 
+seriesCache = { at: Date.now(), map: {"cfb":"12756","nba":"10345","nfl":"12185","mlb":"3","nhl":"10346","cbb":"10470","epl":"10188"} };
+// Polymarket CLOB market WebSocket: tick-level best bid / ask / last trade for each token.
+// Runs unchanged in the browser and in Node 22+ (global WebSocket).
+//   const s = new PolyStream((tokenId, q) => ...); s.subscribe([tokenId, ...]);
+// q = { bid, ask, last } (numbers or undefined), sent on every change.
+const URL_ = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
+
+class PolyStream {
+  constructor(onQuote, { url = URL_, log = () => {} } = {}) {
+    this.onQuote = onQuote;
+    this.url = url;
+    this.log = log;
+    this.tokens = new Set();
+    this.quotes = new Map(); // tokenId -> { bid, ask, last, at }
+    this.connected = false;
+    this.messages = 0;
+    this.retry = 500;
+  }
+
+  subscribe(ids) {
+    const fresh = ids.filter((t) => t && !this.tokens.has(t));
+    if (!fresh.length) return;
+    fresh.forEach((t) => this.tokens.add(t));
+    if (!this.ws) return this.#connect();
+    // The market channel takes the full asset list on (re)subscribe; reconnect to add tokens.
+    if (this.connected) { clearTimeout(this.resub); this.resub = setTimeout(() => this.ws?.close(), 250); }
+  }
+
+  #connect() {
+    const ws = (this.ws = new WebSocket(this.url));
+    ws.onopen = () => {
+      this.connected = true; this.retry = 500;
+      ws.send(JSON.stringify({ assets_ids: [...this.tokens], type: "market", custom_feature_enabled: true }));
+      clearInterval(this.ping);
+      this.ping = setInterval(() => ws.readyState === 1 && ws.send("PING"), 10_000);
+    };
+    ws.onmessage = (e) => {
+      const s = String(e.data);
+      if (s === "PONG" || s[0] !== "[" && s[0] !== "{") return;
+      let msg; try { msg = JSON.parse(s); } catch { return; }
+      for (const ev of Array.isArray(msg) ? msg : [msg]) this.#handle(ev);
+    };
+    ws.onclose = () => {
+      this.connected = false; clearInterval(this.ping);
+      if (this.ws !== ws) return;
+      this.ws = null;
+      setTimeout(() => this.#connect(), this.retry);
+      this.retry = Math.min(this.retry * 2, 10_000);
+    };
+    ws.onerror = () => { this.log("[polyws] socket error"); };
+  }
+
+  #set(id, patch) {
+    if (!this.tokens.has(id)) return;
+    const q = this.quotes.get(id) || {};
+    let changed = false;
+    for (const [k, v] of Object.entries(patch)) {
+      if (v == null || Number.isNaN(v) || q[k] === v) continue;
+      q[k] = v; changed = true;
+    }
+    q.at = Date.now();
+    this.quotes.set(id, q);
+    if (changed) this.onQuote(id, q);
+  }
+
+  #handle(ev) {
+    this.messages++;
+    const n = (v) => (v == null || v === "" ? undefined : Number(v));
+    switch (ev.event_type) {
+      case "book": {
+        const bids = (ev.bids || []).map((l) => Number(l.price));
+        const asks = (ev.asks || []).map((l) => Number(l.price));
+        this.#set(ev.asset_id, { bid: bids.length ? Math.max(...bids) : undefined, ask: asks.length ? Math.min(...asks) : undefined, last: n(ev.last_trade_price) });
+        break;
+      }
+      case "price_change":
+        for (const c of ev.price_changes || []) this.#set(c.asset_id, { bid: n(c.best_bid), ask: n(c.best_ask) });
+        break;
+      case "best_bid_ask":
+        this.#set(ev.asset_id, { bid: n(ev.best_bid), ask: n(ev.best_ask) });
+        break;
+      case "last_trade_price":
+        this.#set(ev.asset_id, { last: n(ev.price) });
+        break;
+    }
+  }
+}
+
 
 import { id as __keccak, JsonRpcProvider as __Rpc, Contract as __Contract } from "./vendor/ethers.min.js";
 const __DEP = {"network":"megaeth","chainId":6343,"rpcUrl":"https://carrot.megaeth.com/rpc","deployer":"0xa19E4593B3720DFe4B9cF4503ecB0C142839883C","keeper":"0xa19E4593B3720DFe4B9cF4503ecB0C142839883C","usdc":"0x61ABdb539f363bc882D1bDB2f45a050a168DB503","oracle":"0xBA7B25006380dA1c9D6827bcbd4Ee8E418aeDb8D","exchange":"0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125","explorerUrl":"https://testnet-mega.etherscan.io","faucetUrl":"https://testnet.megaeth.com","wsUrl":"wss://carrot.megaeth.com/ws","networkName":"MegaETH Testnet","deployedAt":"2026-11-20T01:32:15.742Z"};
-const __MAX_SPREAD = 0.12;
+const __MAX_SPREAD = 0.12, __ORACLE_FRESH_MS = 30000;
 function __fair(q) {
   if (q.resolved && q.result) return q.result === "yes" ? 1 : 0;
   if (q.bid != null && q.ask != null && q.ask > 0 && q.ask - q.bid <= __MAX_SPREAD) return (q.bid + q.ask) / 2;
   if (q.last != null && q.last > 0) return q.last;
   return q.indicative;
 }
-const __mk = new Map(), __hist = new Map(), __subs = [];
+const __mk = new Map(), __hist = new Map(), __subs = [], __tok = new Map();
 const __status = { polymarket: { ok: false, count: 0 } };
-let __onchain = new Set();
+const __oracle = new Map(); // marketId -> { p, t } from PriceUpdated events
+let __onchain = new Set(), __pending = new Map(), __flushT = null;
 
-// Which games are listed on the MegaETH exchange (public RPC allows cross-origin reads).
-const __rpc = new __Rpc(__DEP.rpcUrl, __DEP.chainId, { staticNetwork: true });
-const __ex = new __Contract(__DEP.exchange, ["function marketCount() view returns (uint256)", "function marketIds(uint256) view returns (bytes32)"], __rpc);
-async function __syncOnchain() {
-  try {
-    const n = Number(await __ex.marketCount());
-    const idx = [];
-    for (let i = __onchain.size; i < n; i++) idx.push(i);
-    // Concurrent calls are sent as JSON-RPC batches by ethers.
-    for (let k = 0; k < idx.length; k += 50) {
-      const ids = await Promise.all(idx.slice(k, k + 50).map((i) => __ex.marketIds(i)));
-      ids.forEach((id) => __onchain.add(id));
-    }
-    // Re-flag markets already on screen.
-    const changed = [];
-    for (const m of __mk.values()) if (!m.onchain && __onchain.has(m.marketId)) { m.onchain = true; changed.push(m); }
-    if (changed.length) __subs.forEach((f) => f(changed));
-  } catch (e) { console.warn("on-chain market sync failed", e); }
+// Batch UI notifications to one per animation frame.
+function __emit(m) { __pending.set(m.marketId, m); if (!__flushT) __flushT = requestAnimationFrame(() => { const c = [...__pending.values()]; __pending.clear(); __flushT = null; __subs.forEach((f) => f(c)); }); }
+
+// Price shown/traded: the on-chain oracle when it is fresh (that's what the exchange fills at), else the live venue book.
+function __update(base, patch) {
+  const m = { ...base, ...patch, updatedAt: Date.now() };
+  m.venuePrice = __fair(m);
+  const o = __oracle.get(m.marketId);
+  if (o) { m.oracle = o.p; m.oracleAt = o.t; m.onchain = true; }
+  m.onchain = m.onchain || __onchain.has(m.marketId);
+  m.price = o && Date.now() - o.t < __ORACLE_FRESH_MS && !m.resolved ? o.p : m.venuePrice;
+  if (m.price == null || Number.isNaN(m.price)) return;
+  const prev = __mk.get(m.marketId);
+  __mk.set(m.marketId, m);
+  const h = __hist.get(m.marketId) || [];
+  if (!prev || prev.price !== m.price || m.updatedAt - (h.at(-1)?.[0] || 0) > 5000) { h.push([m.updatedAt, m.price]); if (h.length > 3600) h.shift(); __hist.set(m.marketId, h); }
+  __emit(m);
 }
 
+// 1) Polymarket CLOB WebSocket: tick-level order book.
+const __stream = new PolyStream((token, q) => {
+  const m = __mk.get(__tok.get(token));
+  if (m && !m.resolved) __update(m, { bid: q.bid ?? m.bid, ask: q.ask ?? m.ask, last: q.last ?? m.last, streaming: true });
+});
+
+// 2) Gamma snapshot every 10s: games, scores, clocks, new markets.
 async function __poll() {
   try {
     const qs = await fetchPolymarket({ signal: AbortSignal.timeout(8000) });
-    const t = Date.now(), changed = [];
     for (const q of qs) {
-      const price = __fair(q);
-      if (price == null || Number.isNaN(price)) continue;
       const id = __keccak(q.source + ":" + q.ticker);
-      const prev = __mk.get(id);
-      const m = { ...q, marketId: id, price, updatedAt: t, onchain: __onchain.has(id) };
-      __mk.set(id, m);
-      const h = __hist.get(id) || [];
-      if (!prev || prev.price !== price || t - (h.at(-1)?.[0] || 0) > 10000) { h.push([t, price]); if (h.length > 1800) h.shift(); __hist.set(id, h); changed.push(m); }
+      if (q.yesToken) __tok.set(q.yesToken, id);
+      const live = q.yesToken && __stream.quotes.get(q.yesToken);
+      __update({ ...q, marketId: id }, live && !q.resolved ? { bid: live.bid ?? q.bid, ask: live.ask ?? q.ask, last: live.last ?? q.last, streaming: true } : {});
     }
-    __status.polymarket = { ok: true, count: qs.length, at: t };
-    if (changed.length) __subs.forEach((f) => f(changed));
+    __stream.subscribe(qs.filter((q) => !q.resolved).map((q) => q.yesToken));
+    __status.polymarket = { ok: true, count: qs.length, at: Date.now() };
   } catch (e) {
     __status.polymarket = { ok: false, error: String(e.message || e), at: Date.now() };
   }
 }
-__poll();
-__syncOnchain();
-setInterval(__poll, 4000);
-setInterval(__syncOnchain, 30000);
+
+// 3) Your on-chain oracle: PriceUpdated events pushed live over MegaETH's WebSocket.
+const __TOPIC = __keccak("PriceUpdated(bytes32,uint64,uint64)");
+function __onLog(l) {
+  const id = l.topics[1], p = Number(BigInt("0x" + l.data.slice(2, 66))) / 1e6;
+  __oracle.set(id, { p, t: Date.now() });
+  __onchain.add(id);
+  const m = __mk.get(id);
+  if (m) __update(m, {});
+}
+let __oracleWs = null, __oracleOk = false, __oracleTicks = 0;
+function __connectOracle() {
+  const ws = (__oracleWs = new WebSocket(__DEP.wsUrl || "wss://carrot.megaeth.com/ws"));
+  ws.onopen = () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_subscribe", params: ["logs", { address: __DEP.oracle, topics: [__TOPIC] }] }));
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.id === 1 && msg.result) __oracleOk = true;
+    const r = msg.params?.result;
+    if (!r) return;
+    for (const l of Array.isArray(r) ? r : [r]) { __oracleTicks++; __onLog(l); }
+  };
+  ws.onclose = () => { __oracleOk = false; setTimeout(__connectOracle, 1000); };
+}
+// Seed from the last ~20s of pushes (keeper heartbeats every listed market at least every 10s).
+const __rpc = new __Rpc(__DEP.rpcUrl, __DEP.chainId, { staticNetwork: true, batchMaxCount: 10 });
+async function __seedOracle() {
+  try {
+    const head = await __rpc.getBlockNumber();
+    const logs = await __rpc.getLogs({ address: __DEP.oracle, topics: [__TOPIC], fromBlock: Math.max(0, head - 20), toBlock: head });
+    const now = Date.now();
+    for (const l of logs) { const id = l.topics[1]; __oracle.set(id, { p: Number(BigInt(l.data.slice(0, 66))) / 1e6, t: now - (head - l.blockNumber) * 1000 }); __onchain.add(id); }
+    for (const id of __oracle.keys()) { const m = __mk.get(id); if (m) __update(m, {}); }
+  } catch (e) { console.warn("oracle seed failed", e); }
+}
+// Full list of listed markets (for games the keeper no longer pushes), fetched gently.
+const __ex = new __Contract(__DEP.exchange, ["function marketCount() view returns (uint256)", "function marketIds(uint256) view returns (bytes32)"], __rpc);
+let __synced = 0;
+async function __syncOnchain() {
+  try {
+    const n = Number(await __ex.marketCount());
+    for (; __synced < n; ) {
+      const idx = []; for (let i = __synced; i < Math.min(n, __synced + 10); i++) idx.push(i);
+      (await Promise.all(idx.map((i) => __ex.marketIds(i)))).forEach((id) => __onchain.add(id));
+      __synced += idx.length;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    for (const m of __mk.values()) if (!m.onchain && __onchain.has(m.marketId)) __update(m, {});
+  } catch (e) { console.warn("on-chain market sync failed", e); }
+}
+
+__poll().then(__seedOracle).then(__syncOnchain);
+__connectOracle();
+setInterval(__poll, 10000);
+setInterval(__syncOnchain, 60000);
 
 window.EventSource = class {
   constructor() {
     this.l = {};
     const snap = () => this.l.snapshot && this.l.snapshot({ data: JSON.stringify([...__mk.values()]) });
-    const trySnap = () => (__mk.size ? snap() : setTimeout(trySnap, 300));
-    setTimeout(() => { this.onopen && this.onopen(); trySnap(); }, 50);
+    const trySnap = () => (__mk.size ? snap() : setTimeout(trySnap, 100));
+    setTimeout(() => { this.onopen && this.onopen(); trySnap(); }, 0);
     __subs.push((c) => this.l.prices && this.l.prices({ data: JSON.stringify(c) }));
   }
   addEventListener(t, f) { this.l[t] = f; }
@@ -480,7 +625,12 @@ window.EventSource = class {
 const __realFetch = window.fetch.bind(window);
 window.fetch = async (u, o) => {
   const s = String(u), J = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
-  if (s.startsWith("/api/status")) return J({ sources: __status.polymarket.ok ? { "Polymarket (live)": __status.polymarket } : __status });
+  if (s.startsWith("/api/status")) {
+    const src = {};
+    if (__status.polymarket.ok) src[__stream.connected ? "Polymarket ⚡" : "Polymarket"] = __status.polymarket;
+    if (__oracleOk) src["Oracle"] = { ok: true, count: __oracle.size };
+    return J({ sources: Object.keys(src).length ? src : __status });
+  }
   if (s.startsWith("/api/config")) return J({ deployment: __DEP, keeper: true });
   if (s.startsWith("/api/history/")) return J(__hist.get(s.split("/").pop()) || []);
   if (s.startsWith("/api/markets")) return J([...__mk.values()]);
@@ -542,7 +692,7 @@ async function refreshStatus() {
     $("feedPill").querySelector("span").textContent = live.length ? `Live · ${live.join(" · ")}` : "No venue reachable";
   } catch {}
 }
-setInterval(refreshStatus, 10_000);
+setInterval(refreshStatus, 3000);
 
 function ingest(list, isUpdate) {
   for (const m of list) {
@@ -886,11 +1036,24 @@ function renderHeader() {
         ${m.live && m.score ? `<span class="live-score">● ${esc(m.score)} · ${esc([m.period, m.clock].filter(Boolean).join(" "))}</span>` : ""}
         ${m.resolved ? `<b>FINAL · ${esc(m.result === "yes" ? m.yesLabel : m.noLabel)} won</b>` : left != null ? `<span>closes in <span class="countdown">${fmt(left)}</span></span>` : ""}
         ${m.url ? `<a href="${m.url}" target="_blank" rel="noopener">source ↗</a>` : ""}</div>
+      ${feedLine(m)}
     </div>
     <div class="big-prices">
       <div class="bp yes"><small>${esc(m.yesLabel)}</small><b>${pct(m.price)}</b></div>
       <div class="bp no"><small>${esc(m.noLabel)}</small><b>${pct(1 - m.price)}</b></div>
     </div>`;
+}
+
+// Where the displayed price comes from: the on-chain oracle (what trades execute at) and/or the live venue book.
+function feedLine(m) {
+  const parts = [];
+  if (m.oracle != null) {
+    const age = Math.max(0, (Date.now() - m.oracleAt) / 1000);
+    const cls = age < 5 ? "ok" : age < 30 ? "warn" : "bad";
+    parts.push(`<span class="feed ${cls}">● On-chain oracle ${cents(m.oracle)} · ${age < 10 ? age.toFixed(1) : Math.round(age)}s ago</span>`);
+  }
+  if (m.venuePrice != null) parts.push(`<span class="feed">${m.streaming ? "⚡ " : ""}${m.source} ${m.streaming ? "live book" : "snapshot"} ${cents(m.venuePrice)}</span>`);
+  return parts.length ? `<div class="sub feeds">${parts.join("")}</div>` : "";
 }
 
 function renderChart() {
@@ -1071,7 +1234,7 @@ window.addEventListener("resize", scheduleRender);
   connectFeed();
 })();
 
-document.querySelector(".fineprint").innerHTML = 'Live prices from Polymarket. Trades settle on <a href="https://testnet-mega.etherscan.io/address/0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125" target="_blank" rel="noopener">MegaETH testnet</a> with test USDC. Need gas? <a href="https://testnet.megaeth.com" target="_blank" rel="noopener">MegaETH faucet</a>. No real money.';
+document.querySelector(".fineprint").innerHTML = 'Live prices: Polymarket order book (WebSocket) + your on-chain oracle on MegaETH, streamed in real time. Trades settle on <a href="https://testnet-mega.etherscan.io/address/0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125" target="_blank" rel="noopener">MegaETH testnet</a> with test USDC. Need gas? <a href="https://testnet.megaeth.com" target="_blank" rel="noopener">MegaETH faucet</a>. No real money.';
 </script>
 </body>
 </html>

@@ -53,7 +53,7 @@ async function refreshStatus() {
     $("feedPill").querySelector("span").textContent = live.length ? `Live · ${live.join(" · ")}` : "No venue reachable";
   } catch {}
 }
-setInterval(refreshStatus, 10_000);
+setInterval(refreshStatus, 3000);
 
 function ingest(list, isUpdate) {
   for (const m of list) {
@@ -397,11 +397,24 @@ function renderHeader() {
         ${m.live && m.score ? `<span class="live-score">● ${esc(m.score)} · ${esc([m.period, m.clock].filter(Boolean).join(" "))}</span>` : ""}
         ${m.resolved ? `<b>FINAL · ${esc(m.result === "yes" ? m.yesLabel : m.noLabel)} won</b>` : left != null ? `<span>closes in <span class="countdown">${fmt(left)}</span></span>` : ""}
         ${m.url ? `<a href="${m.url}" target="_blank" rel="noopener">source ↗</a>` : ""}</div>
+      ${feedLine(m)}
     </div>
     <div class="big-prices">
       <div class="bp yes"><small>${esc(m.yesLabel)}</small><b>${pct(m.price)}</b></div>
       <div class="bp no"><small>${esc(m.noLabel)}</small><b>${pct(1 - m.price)}</b></div>
     </div>`;
+}
+
+// Where the displayed price comes from: the on-chain oracle (what trades execute at) and/or the live venue book.
+function feedLine(m) {
+  const parts = [];
+  if (m.oracle != null) {
+    const age = Math.max(0, (Date.now() - m.oracleAt) / 1000);
+    const cls = age < 5 ? "ok" : age < 30 ? "warn" : "bad";
+    parts.push(`<span class="feed ${cls}">● On-chain oracle ${cents(m.oracle)} · ${age < 10 ? age.toFixed(1) : Math.round(age)}s ago</span>`);
+  }
+  if (m.venuePrice != null) parts.push(`<span class="feed">${m.streaming ? "⚡ " : ""}${m.source} ${m.streaming ? "live book" : "snapshot"} ${cents(m.venuePrice)}</span>`);
+  return parts.length ? `<div class="sub feeds">${parts.join("")}</div>` : "";
 }
 
 function renderChart() {

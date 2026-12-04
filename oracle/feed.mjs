@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import { id as keccakId } from "ethers";
 import { fetchPolymarket } from "./adapters/polymarket.mjs";
+import { PolyStream } from "./adapters/polymarket-ws.mjs";
 import { fetchKalshi } from "./adapters/kalshi.mjs";
 import { createSimulator } from "./adapters/simulator.mjs";
 
@@ -34,6 +35,33 @@ export class Feed extends EventEmitter {
       else if (s === "kalshi") this.adapters.kalshi = fetchKalshi;
       else if (s === "sim") this.adapters.sim = createSimulator();
     }
+    // Polymarket's REST snapshot lags; the CLOB WebSocket gives tick-level bid/ask on top of it.
+    this.tokenToMarket = new Map();
+    if (this.adapters.polymarket && typeof WebSocket !== "undefined" && process.env.POLY_WS !== "0") {
+      this.stream = new PolyStream((token, q) => this.#onTick(token, q), { log: console.warn });
+    }
+  }
+
+  #record(m, prev) {
+    const h = this.history.get(m.marketId) || [];
+    if (!prev || prev.price !== m.price || Date.now() - (h.at(-1)?.[0] || 0) > 10_000) {
+      h.push([Date.now(), m.price]);
+      if (h.length > HISTORY) h.shift();
+      this.history.set(m.marketId, h);
+      return true;
+    }
+    return false;
+  }
+
+  #onTick(token, q) {
+    const prev = this.markets.get(this.tokenToMarket.get(token));
+    if (!prev || prev.resolved) return;
+    const m = { ...prev, bid: q.bid ?? prev.bid, ask: q.ask ?? prev.ask, last: q.last ?? prev.last, updatedAt: Date.now(), streaming: true };
+    const price = fairPrice(m);
+    if (price == null || Number.isNaN(price)) return;
+    m.price = price;
+    this.markets.set(m.marketId, m);
+    if (this.#record(m, prev)) this.emit("update", [m]);
   }
 
   start() {
@@ -64,21 +92,19 @@ export class Feed extends EventEmitter {
       anyOk = true;
       const [, quotes] = r.value;
       this.status[name] = { ok: true, count: quotes.length, at: Date.now() };
-      for (const q of quotes) {
+      for (let q of quotes) {
+        const live = q.yesToken && this.stream?.quotes.get(q.yesToken);
+        if (live && !q.resolved) q = { ...q, bid: live.bid ?? q.bid, ask: live.ask ?? q.ask, last: live.last ?? q.last, streaming: true };
         const price = fairPrice(q);
         if (price == null || Number.isNaN(price)) continue;
         const marketId = keccakId(`${q.source}:${q.ticker}`);
         const prev = this.markets.get(marketId);
         const m = { ...q, marketId, price, updatedAt: Date.now() };
         this.markets.set(marketId, m);
-        const h = this.history.get(marketId) || [];
-        if (!prev || prev.price !== price || Date.now() - h.at(-1)?.[0] > 10_000) {
-          h.push([Date.now(), price]);
-          if (h.length > HISTORY) h.shift();
-          this.history.set(marketId, h);
-          changed.push(m);
-        }
+        if (q.yesToken) this.tokenToMarket.set(q.yesToken, marketId);
+        if (this.#record(m, prev)) changed.push(m);
       }
+      if (name === "polymarket" && this.stream) this.stream.subscribe(quotes.filter((x) => !x.resolved).map((x) => x.yesToken));
     });
 
     // No live venue reachable → fall back to the simulator so the platform still runs.
