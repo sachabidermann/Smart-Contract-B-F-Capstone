@@ -169,3 +169,4 @@ dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align
 .mkt .meta canvas { flex: none; margin-left: auto; }
 .live-score { font-family: var(--mono); color: var(--down); font-weight: 600; }
 .toast a { color: var(--accent2); }
+.fineprint a { color: var(--accent2); }

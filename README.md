@@ -95,6 +95,14 @@ With no contracts deployed, the UI runs in **paper mode**: a $10k balance, live 
 | Reading `block.timestamp` or oracle data caps a transaction at 20M compute gas | Every trading function uses well under 1M compute gas. |
 | 98/100 gas forwarding, 512 KB code limit | No gas-forwarding math in the contracts, and the largest contract is about 13 KB. |
 
+### Hosted site (GitHub Pages)
+
+`node scripts/build-site.mjs` builds a fully client-side site into `docs/`. The browser pulls live Polymarket prices directly (Polymarket and the MegaETH RPC both allow cross-origin requests; Kalshi doesn't, so the hosted site is Polymarket-only) and trades on the deployed MegaETH contracts through MetaMask or Rabby.
+
+To publish it: GitHub → **Settings → Pages → Build and deployment → Deploy from a branch**, pick the branch and the `/docs` folder. Pages on a private repo needs a paid GitHub plan; otherwise make the repo public.
+
+On-chain trading needs the keeper running somewhere (`npm run server` with `KEEPER_KEY` set), so oracle prices stay under 30 seconds old.
+
 ### Local chain
 
 ```bash

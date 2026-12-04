@@ -40,7 +40,7 @@ function toast(msg, kind = "") {
 function connectFeed() {
   const es = new EventSource("/api/stream");
   const pill = $("feedPill");
-  es.addEventListener("snapshot", (e) => { ingest(JSON.parse(e.data), false); });
+  es.addEventListener("snapshot", (e) => { ingest(JSON.parse(e.data), false); refreshStatus(); });
   es.addEventListener("prices", (e) => { ingest(JSON.parse(e.data), true); });
   es.onopen = () => { pill.classList.add("ok"); refreshStatus(); };
   es.onerror = () => { pill.classList.remove("ok"); pill.querySelector("span").textContent = "reconnecting…"; };

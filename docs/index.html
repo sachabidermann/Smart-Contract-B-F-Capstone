@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LeverBet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+:root {
+  --bg: #07090d;
+  --bg2: #0d1117;
+  --panel: #10151d;
+  --line: #1c2430;
+  --text: #e6edf3;
+  --muted: #7d8a99;
+  --accent: #c6ff3d;     /* electric lime */
+  --accent2: #3dd9ff;
+  --up: #2ee59d;
+  --down: #ff4d6d;
+  --warn: #ffb547;
+  --radius: 14px;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: radial-gradient(1200px 600px at 70% -10%, #16210b 0%, transparent 60%),
+              radial-gradient(900px 500px at -10% 110%, #0a1d24 0%, transparent 60%), var(--bg);
+  color: var(--text);
+  font: 14px/1.4 "Space Grotesk", system-ui, sans-serif;
+}
+button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; color: var(--text); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input { font: inherit; color: var(--text); }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.up { color: var(--up); }
+.down { color: var(--down); }
+
+/* top bar */
+.topbar { display: flex; align-items: center; gap: 20px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: rgba(7,9,13,.7); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 5; }
+.brand { font-weight: 700; letter-spacing: .12em; font-size: 18px; }
+.brand b { color: var(--accent); }
+.logo { color: var(--accent); margin-right: 4px; }
+.pills { display: flex; gap: 8px; flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.pill.ok .dot { background: var(--up); box-shadow: 0 0 10px var(--up); animation: pulse 1.6s infinite; }
+.pill.mode { color: var(--accent); border-color: #3a4a12; }
+.pill.mode.chain { color: var(--accent2); border-color: #134152; }
+@keyframes pulse { 50% { opacity: .35; } }
+.wallet { display: flex; align-items: center; gap: 10px; }
+.bal { display: flex; flex-direction: column; align-items: flex-end; margin-right: 6px; }
+.bal small { color: var(--muted); font-size: 11px; }
+.bal span { font-family: var(--mono); font-weight: 600; }
+.primary { background: var(--accent); color: #0b0f04; font-weight: 700; padding: 9px 16px; }
+.primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 0 24px rgba(198,255,61,.35); }
+.primary.big { width: 100%; padding: 14px; font-size: 16px; letter-spacing: .02em; }
+.primary.big.no { background: var(--accent2); }
+.ghost { background: transparent; border: 1px solid var(--line); padding: 8px 12px; }
+.ghost:hover { border-color: var(--muted); }
+.ghost.sm { padding: 4px 9px; font-size: 12px; }
+
+/* layout */
+.layout { display: grid; grid-template-columns: 330px 1fr 340px; gap: 14px; padding: 14px; height: calc(100vh - 64px); }
+.panel { background: linear-gradient(180deg, var(--panel), var(--bg2)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+
+/* markets */
+.panel-head { padding: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+#search { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; outline: none; }
+#search:focus { border-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: var(--bg); border: 1px solid var(--line); padding: 3px 10px; border-radius: 999px; font-size: 12px; color: var(--muted); }
+.chip.active { color: #0b0f04; background: var(--accent); border-color: var(--accent); }
+.market-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+.mkt { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 10px; padding: 10px 10px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+.mkt:hover { background: rgba(255,255,255,.03); }
+.mkt.sel { border-color: #3a4a12; background: rgba(198,255,61,.05); }
+.mkt .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mkt .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; min-width: 0; }
+.mkt .tag { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1a2230; color: var(--accent2); }
+.mkt .live { color: var(--down); font-weight: 700; }
+.mkt .live::before { content: "● "; animation: pulse 1.2s infinite; }
+.mkt .px { font-family: var(--mono); font-weight: 600; text-align: right; grid-row: span 2; align-self: center; }
+.mkt .px small { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
+.mkt canvas { width: 64px; height: 22px; }
+.flash-up { animation: fu .8s; } .flash-down { animation: fd .8s; }
+@keyframes fu { from { background: rgba(46,229,157,.25); } }
+@keyframes fd { from { background: rgba(255,77,109,.25); } }
+
+/* center */
+.market-header { padding: 16px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.market-header h1 { margin: 0; font-size: 20px; }
+.market-header .sub { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+.market-header .sub a { color: var(--accent2); text-decoration: none; }
+.big-prices { margin-left: auto; display: flex; gap: 10px; }
+.bp { padding: 8px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); text-align: right; min-width: 120px; }
+.bp small { color: var(--muted); display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.bp b { font-family: var(--mono); font-size: 22px; }
+.bp.yes b { color: var(--accent); } .bp.no b { color: var(--accent2); }
+.countdown { font-family: var(--mono); color: var(--warn); }
+.chart-wrap { position: relative; flex: 1; min-height: 240px; }
+#chart { position: absolute; inset: 0; width: 100%; height: 100%; }
+.chart-legend { position: absolute; top: 10px; left: 14px; display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+.chart-legend i { display: inline-block; width: 14px; height: 2px; margin-right: 4px; vertical-align: middle; }
+
+.positions { border-top: 1px solid var(--line); max-height: 38%; overflow: auto; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+.tab { background: none; color: var(--muted); padding: 6px 10px; border-radius: 8px 8px 0 0; }
+.tab.active { color: var(--text); background: rgba(255,255,255,.04); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+td { padding: 9px 8px; border-bottom: 1px solid var(--line); font-family: var(--mono); white-space: nowrap; }
+td.name { font-family: inherit; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.health { width: 60px; height: 6px; background: #1c2430; border-radius: 3px; overflow: hidden; }
+.health > div { height: 100%; transition: width .4s, background .4s; }
+.empty { padding: 18px; text-align: center; color: var(--muted); }
+.badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-family: var(--mono); }
+.badge.liq { background: rgba(255,77,109,.15); color: var(--down); }
+.badge.won { background: rgba(46,229,157,.15); color: var(--up); }
+.badge.closed { background: #1c2430; color: var(--muted); }
+
+/* ticket */
+.ticket { padding: 14px; gap: 14px; overflow-y: auto; }
+.side-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.side-toggle button { background: var(--bg); border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.side-toggle .lbl { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.side-toggle .px { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.side-toggle button[data-side=YES].active { border-color: var(--accent); background: rgba(198,255,61,.08); }
+.side-toggle button[data-side=YES].active .px { color: var(--accent); }
+.side-toggle button[data-side=NO].active { border-color: var(--accent2); background: rgba(61,217,255,.08); }
+.side-toggle button[data-side=NO].active .px { color: var(--accent2); }
+.field { display: grid; gap: 8px; }
+.field > span { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: baseline; }
+.field b { color: var(--text); font-family: var(--mono); font-size: 16px; }
+.field em { margin-left: auto; font-style: normal; font-size: 11px; }
+.input-row { display: flex; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px 4px 12px; }
+.input-row input { flex: 1; background: none; border: 0; outline: none; font-family: var(--mono); font-size: 16px; padding: 6px 0; min-width: 0; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--up), var(--warn) 55%, var(--down)); outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--text); border: 3px solid var(--bg); box-shadow: 0 0 0 2px var(--accent); cursor: grab; }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--text); border: 3px solid var(--bg); }
+.ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.ticks span { cursor: pointer; } .ticks span:hover { color: var(--text); }
+.risk-card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+.liq-hero { text-align: center; display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px dashed var(--line); }
+.liq-hero small { color: var(--muted); font-size: 11px; }
+.liq-num { font-family: var(--mono); font-size: 34px; font-weight: 600; color: var(--down); text-shadow: 0 0 24px rgba(255,77,109,.35); }
+.liq-bar { position: relative; height: 8px; border-radius: 4px; background: #1c2430; overflow: visible; }
+#liqBarFill { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(255,77,109,.55) 0 6px, rgba(255,77,109,.25) 6px 12px); border-radius: 4px 0 0 4px; }
+#liqBarNow { position: absolute; top: -4px; width: 3px; height: 16px; background: var(--text); border-radius: 2px; transform: translateX(-50%); transition: left .3s; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; margin: 0; font-size: 13px; }
+dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); text-align: right; }
+.warn { background: rgba(255,181,71,.1); border: 1px solid rgba(255,181,71,.3); color: var(--warn); padding: 9px 11px; border-radius: 10px; font-size: 12px; }
+.fineprint { color: var(--muted); font-size: 11px; margin: 0; }
+
+/* toasts */
+.toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 50; }
+.toast { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 11px 14px; border-radius: 10px; min-width: 260px; max-width: 360px; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: slide .25s ease-out; }
+.toast.bad { border-left-color: var(--down); } .toast.good { border-left-color: var(--up); }
+@keyframes slide { from { transform: translateY(12px); opacity: 0; } }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; height: auto; }
+  .markets { max-height: 340px; }
+  .center { min-height: 520px; }
+  .topbar { flex-wrap: wrap; }
+}
+@media (max-width: 600px) {
+  .topbar { padding: 12px 16px; gap: 10px; }
+  .layout { padding: 10px; }
+  .bal { display: none; }
+  .big-prices { margin-left: 0; width: 100%; }
+  .bp { flex: 1; min-width: 0; }
+}
+.mkt .score { font-family: var(--mono); color: var(--text); }
+.mkt .live { white-space: nowrap; }
+.mkt .meta canvas { flex: none; margin-left: auto; }
+.live-score { font-family: var(--mono); color: var(--down); font-weight: 600; }
+.toast a { color: var(--accent2); }
+.fineprint a { color: var(--accent2); }
+
+</style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand"><span class="logo">◢◤</span> LEVER<b>BET</b></div>
+    <div class="pills">
+      <span id="feedPill" class="pill"><i class="dot"></i><span>connecting…</span></span>
+      <span id="modePill" class="pill mode">Paper</span>
+    </div>
+    <div class="wallet">
+      <div class="bal"><small>Balance</small><span id="balance">—</span></div>
+      <button id="faucetBtn" class="ghost hidden">Faucet</button>
+      <button id="connectBtn" class="primary">Connect wallet</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Markets -->
+    <aside class="panel markets">
+      <div class="panel-head">
+        <input id="search" placeholder="Search teams, leagues…" />
+        <div id="leagueChips" class="chips"></div>
+      </div>
+      <ul id="marketList" class="market-list"></ul>
+    </aside>
+
+    <!-- Chart -->
+    <section class="panel center">
+      <div id="marketHeader" class="market-header"></div>
+      <div class="chart-wrap">
+        <canvas id="chart"></canvas>
+        <div id="chartLegend" class="chart-legend"></div>
+      </div>
+      <div class="positions">
+        <div class="tabs"><button class="tab active" data-tab="open">Open positions</button><button class="tab" data-tab="history">History</button></div>
+        <table>
+          <thead><tr><th>Market</th><th>Side</th><th>Lev</th><th>Size</th><th>Entry</th><th>Mark</th><th>Liq.</th><th>Health</th><th>PnL</th><th></th></tr></thead>
+          <tbody id="positionRows"></tbody>
+        </table>
+        <div id="emptyPositions" class="empty">No positions yet. Pick a game and lever up.</div>
+      </div>
+    </section>
+
+    <!-- Ticket -->
+    <aside class="panel ticket">
+      <div class="side-toggle" id="sideToggle">
+        <button data-side="YES" class="active"><span class="lbl">—</span><span class="px">—</span></button>
+        <button data-side="NO"><span class="lbl">—</span><span class="px">—</span></button>
+      </div>
+
+      <label class="field">
+        <span>Collateral (USDC)</span>
+        <div class="input-row"><input id="collateral" type="number" min="1" step="1" value="100" /><button class="ghost sm" id="maxBtn">MAX</button></div>
+      </label>
+
+      <label class="field">
+        <span>Leverage <b id="levLabel">5x</b> <em id="levCap"></em></span>
+        <input id="leverage" type="range" min="1" max="20" step="0.5" value="5" />
+        <div class="ticks" id="levTicks"></div>
+      </label>
+
+      <div class="risk-card">
+        <div class="liq-hero">
+          <small>Liquidated if <b id="liqTeam">—</b> win prob. falls to</small>
+          <div id="liqPrice" class="liq-num">—</div>
+          <div class="liq-bar"><div id="liqBarFill"></div><span id="liqBarNow"></span></div>
+          <small id="liqDistance" class="muted">—</small>
+        </div>
+        <dl>
+          <dt>Entry price</dt><dd id="qEntry">—</dd>
+          <dt>Notional</dt><dd id="qNotional">—</dd>
+          <dt>Shares</dt><dd id="qShares">—</dd>
+          <dt>Open fee</dt><dd id="qFee">—</dd>
+          <dt>Payout if wins</dt><dd id="qMax" class="up">—</dd>
+          <dt>Max loss</dt><dd id="qLoss" class="down">—</dd>
+        </dl>
+      </div>
+
+      <div id="ticketWarn" class="warn hidden"></div>
+      <button id="openBtn" class="primary big">Open position</button>
+      <p class="fineprint">Prices aggregated live from Kalshi &amp; Polymarket. The pool is your counterparty and pre-reserves your max payout. Testnet only — no real money.</p>
+    </aside>
+  </main>
+
+  <div id="toasts" class="toasts"></div>
+  
+
+<script type="module">
+// Pure position math shared by the browser UI and the Node keeper. Mirrors
+// LeveragedOutcomeExchange.sol exactly (prices are probabilities in [0, 1]).
+
+const DEFAULT_PARAMS = {
+  maintenanceMargin: 0.05, // 5% of current notional
+  openFee: 0.002,          // 0.20% of notional
+  closeFee: 0.002,
+  liquidationReward: 0.05, // 5% of collateral
+};
+
+/** Side price: YES = p, NO = 1 - p. */
+const sidePrice = (yes, side) => (side === "YES" ? yes : 1 - yes);
+
+/** Quote a new position before opening it. */
+function quote({ yes, side, collateral, leverage, params = DEFAULT_PARAMS }) {
+  const entry = sidePrice(yes, side);
+  const fee = collateral * leverage * params.openFee;
+  const net = collateral - fee;
+  const notional = net * leverage;
+  const size = entry > 0 ? notional / entry : 0;
+  const maxPayout = net + size * (1 - entry);
+  const liq = liquidationPrice({ entry, size, collateral: net, params });
+  return {
+    entry, fee, collateral: net, notional, size, maxPayout,
+    maxReturn: maxPayout / collateral - 1,
+    liqSidePrice: liq,
+    // Liquidation threshold expressed as YES price (what the UI charts)
+    liqYesPrice: side === "YES" ? liq : 1 - liq,
+    distanceToLiq: entry > 0 ? (entry - liq) / entry : 0,
+  };
+}
+
+/** entry * (1 - 1/L) / (1 - mm), generalised for any collateral. */
+function liquidationPrice({ entry, size, collateral, params = DEFAULT_PARAMS }) {
+  const sE = size * entry;
+  if (sE <= collateral) return 0;
+  return (sE - collateral) / (size * (1 - params.maintenanceMargin));
+}
+
+function markToMarket(pos, yes, params = DEFAULT_PARAMS) {
+  const price = sidePrice(yes, pos.side);
+  const pnl = pos.size * (price - pos.entry);
+  const equity = pos.collateral + pnl;
+  const maint = pos.size * price * params.maintenanceMargin;
+  return { price, pnl, equity, roe: pnl / pos.collateral, liquidatable: equity <= maint };
+}
+
+/**
+ * Suggested max leverage for a live market. Leverage on a binary outcome is most dangerous
+ * near the extremes and near the final whistle (prices gap to 0/1), so scale it down over the last 30 minutes.
+ */
+function suggestedMaxLeverage({ yes, secondsToClose, hardCap = 20 }) {
+  const edge = Math.min(yes, 1 - yes); // 0.5 at a coin flip, ->0 near certainty
+  const priceFactor = Math.min(1, edge / 0.25);
+  const timeFactor = secondsToClose == null ? 1 : Math.max(0.1, Math.min(1, secondsToClose / 1800));
+  return Math.max(1, Math.floor(hardCap * priceFactor * timeFactor));
+}
+
+// Typical game lengths (wall-clock), used to estimate start/end when a venue only gives one of them.
+const GAME_HOURS = { NBA: 2.5, NFL: 3.5, NHL: 2.75, MLB: 3, CFB: 3.75, NCAAF: 3.75, CBB: 2.25, NCAAMB: 2.25, EPL: 2, SOCCER: 2 };
+const gameMs = (league) => (GAME_HOURS[league] || 3) * 3600_000;
+
+// Polymarket adapter — public Gamma API (no auth). Docs: https://docs.polymarket.com
+// Discovers each league's series via /sports, then pulls live + upcoming game events and their
+// moneyline markets. Events carry live score / period / clock, which the UI shows.
+// For tick-level latency, subscribe to wss://ws-subscriptions-clob.polymarket.com/ws/market with the
+// market's clobTokenIds instead of polling.
+
+
+const GAMMA = undefined || "https://gamma-api.polymarket.com";
+const SPORTS = (undefined || "nba,nfl,nhl,cfb,cbb,epl,mlb").split(",").map((s) => s.trim());
+const LOOKAHEAD_H = Number(undefined || 36);
+
+const parse = (v, fallback) => { if (Array.isArray(v)) return v; try { return JSON.parse(v); } catch { return fallback; } };
+const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+let seriesCache = { at: 0, map: {} };
+async function seriesIds(signal) {
+  if (Date.now() - seriesCache.at < 3600_000 && Object.keys(seriesCache.map).length) return seriesCache.map;
+  const res = await fetch(`${GAMMA}/sports`, { signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`polymarket /sports: HTTP ${res.status}`);
+  const map = {};
+  for (const s of await res.json()) if (SPORTS.includes(s.sport) && s.series) map[s.sport] = s.series;
+  seriesCache = { at: Date.now(), map };
+  return map;
+}
+
+async function fetchPolymarket({ signal } = {}) {
+  const series = await seriesIds(signal);
+  const minEnd = new Date(Date.now() - 8 * 3600_000).toISOString();
+  const horizon = Date.now() + LOOKAHEAD_H * 3600_000;
+  const out = [];
+  await Promise.all(Object.entries(series).map(async ([sport, id]) => {
+    // limit ≤ 50: larger pages are only served gzip-compressed.
+    const url = `${GAMMA}/events?series_id=${id}&closed=false&end_date_min=${minEnd}&order=startTime&ascending=true&limit=50`;
+    const res = await fetch(url, { signal, headers: { accept: "application/json" } });
+    if (!res.ok) throw new Error(`polymarket ${sport}: HTTP ${res.status}`);
+    const league = sport.toUpperCase();
+    for (const ev of await res.json()) {
+      const start = ev.startTime ? new Date(ev.startTime).getTime() : null;
+      if (start && start > horizon) continue;
+      for (const m of ev.markets || []) {
+        if (m.sportsMarketType !== "moneyline") continue;
+        const outcomes = parse(m.outcomes, []);
+        if (outcomes.length !== 2) continue;
+        const prices = parse(m.outcomePrices, []).map(Number);
+        const yesNo = outcomes[0] === "Yes";
+        // Two-team markets: YES = first team. Three-way soccer: each "Will X win?" market on its own.
+        const team = yesNo ? (m.groupItemTitle || m.question) : outcomes[0];
+        const resolved = Boolean(m.closed) && (prices[0] === 1 || prices[0] === 0);
+        out.push({
+          source: "polymarket",
+          ticker: m.conditionId || m.id,
+          league,
+          title: ev.title,
+          question: m.question,
+          yesLabel: team,
+          noLabel: yesNo ? `Not ${team}` : outcomes[1],
+          bid: num(m.bestBid), ask: num(m.bestAsk), last: num(m.lastTradePrice),
+          indicative: prices[0] ?? null,
+          volume: num(m.volume24hr) ?? 0,
+          liquidity: num(m.liquidityNum) ?? 0,
+          startTime: ev.startTime || null,
+          // Gamma's endDate is the scheduled start; estimate the final whistle for the trading cutoff.
+          closeTime: start ? new Date(start + gameMs(league)).toISOString() : null,
+          live: Boolean(ev.live) && !ev.ended,
+          score: ev.score || null,
+          period: ev.period || null,
+          clock: ev.elapsed || null,
+          resolved,
+          result: resolved ? (prices[0] === 1 ? "yes" : "no") : null,
+          url: ev.slug ? `https://polymarket.com/event/${ev.slug}` : null,
+        });
+      }
+    }
+  }));
+  return out;
+}
+
+
+import { id as __keccak, JsonRpcProvider as __Rpc, Contract as __Contract } from "./vendor/ethers.min.js";
+const __DEP = {"network":"megaeth","chainId":6343,"rpcUrl":"https://carrot.megaeth.com/rpc","deployer":"0xa19E4593B3720DFe4B9cF4503ecB0C142839883C","keeper":"0xa19E4593B3720DFe4B9cF4503ecB0C142839883C","usdc":"0x61ABdb539f363bc882D1bDB2f45a050a168DB503","oracle":"0xBA7B25006380dA1c9D6827bcbd4Ee8E418aeDb8D","exchange":"0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125","explorerUrl":"https://testnet-mega.etherscan.io","faucetUrl":"https://testnet.megaeth.com","wsUrl":"wss://carrot.megaeth.com/ws","networkName":"MegaETH Testnet","deployedAt":"2026-11-20T01:32:15.742Z"};
+const __MAX_SPREAD = 0.12;
+function __fair(q) {
+  if (q.resolved && q.result) return q.result === "yes" ? 1 : 0;
+  if (q.bid != null && q.ask != null && q.ask > 0 && q.ask - q.bid <= __MAX_SPREAD) return (q.bid + q.ask) / 2;
+  if (q.last != null && q.last > 0) return q.last;
+  return q.indicative;
+}
+const __mk = new Map(), __hist = new Map(), __subs = [];
+const __status = { polymarket: { ok: false, count: 0 } };
+let __onchain = new Set();
+
+// Which games are listed on the MegaETH exchange (public RPC allows cross-origin reads).
+const __rpc = new __Rpc(__DEP.rpcUrl, __DEP.chainId, { staticNetwork: true });
+const __ex = new __Contract(__DEP.exchange, ["function marketCount() view returns (uint256)", "function marketIds(uint256) view returns (bytes32)"], __rpc);
+async function __syncOnchain() {
+  try {
+    const n = Number(await __ex.marketCount());
+    const idx = [];
+    for (let i = __onchain.size; i < n; i++) idx.push(i);
+    // Concurrent calls are sent as JSON-RPC batches by ethers.
+    for (let k = 0; k < idx.length; k += 50) {
+      const ids = await Promise.all(idx.slice(k, k + 50).map((i) => __ex.marketIds(i)));
+      ids.forEach((id) => __onchain.add(id));
+    }
+    // Re-flag markets already on screen.
+    const changed = [];
+    for (const m of __mk.values()) if (!m.onchain && __onchain.has(m.marketId)) { m.onchain = true; changed.push(m); }
+    if (changed.length) __subs.forEach((f) => f(changed));
+  } catch (e) { console.warn("on-chain market sync failed", e); }
+}
+
+async function __poll() {
+  try {
+    const qs = await fetchPolymarket({ signal: AbortSignal.timeout(8000) });
+    const t = Date.now(), changed = [];
+    for (const q of qs) {
+      const price = __fair(q);
+      if (price == null || Number.isNaN(price)) continue;
+      const id = __keccak(q.source + ":" + q.ticker);
+      const prev = __mk.get(id);
+      const m = { ...q, marketId: id, price, updatedAt: t, onchain: __onchain.has(id) };
+      __mk.set(id, m);
+      const h = __hist.get(id) || [];
+      if (!prev || prev.price !== price || t - (h.at(-1)?.[0] || 0) > 10000) { h.push([t, price]); if (h.length > 1800) h.shift(); __hist.set(id, h); changed.push(m); }
+    }
+    __status.polymarket = { ok: true, count: qs.length, at: t };
+    if (changed.length) __subs.forEach((f) => f(changed));
+  } catch (e) {
+    __status.polymarket = { ok: false, error: String(e.message || e), at: Date.now() };
+  }
+}
+__poll();
+__syncOnchain();
+setInterval(__poll, 4000);
+setInterval(__syncOnchain, 30000);
+
+window.EventSource = class {
+  constructor() {
+    this.l = {};
+    const snap = () => this.l.snapshot && this.l.snapshot({ data: JSON.stringify([...__mk.values()]) });
+    const trySnap = () => (__mk.size ? snap() : setTimeout(trySnap, 300));
+    setTimeout(() => { this.onopen && this.onopen(); trySnap(); }, 50);
+    __subs.push((c) => this.l.prices && this.l.prices({ data: JSON.stringify(c) }));
+  }
+  addEventListener(t, f) { this.l[t] = f; }
+};
+const __realFetch = window.fetch.bind(window);
+window.fetch = async (u, o) => {
+  const s = String(u), J = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
+  if (s.startsWith("/api/status")) return J({ sources: __status.polymarket.ok ? { "Polymarket (live)": __status.polymarket } : __status });
+  if (s.startsWith("/api/config")) return J({ deployment: __DEP, keeper: true });
+  if (s.startsWith("/api/history/")) return J(__hist.get(s.split("/").pop()) || []);
+  if (s.startsWith("/api/markets")) return J([...__mk.values()]);
+  return __realFetch(u, o);
+};
+
+
+
+// ---------------------------------------------------------------- state
+const S = {
+  markets: new Map(),
+  history: new Map(),
+  selected: null,
+  side: "YES",
+  league: "ALL",
+  search: "",
+  tab: "open",
+  mode: "paper",
+  config: null,
+  paper: loadPaper(),
+  chain: null, // { provider, signer, address, ex, usdc, positions, balance }
+};
+const $ = (id) => document.getElementById(id);
+const pct = (p, d = 1) => (p == null ? "—" : `${(p * 100).toFixed(d)}%`);
+const usd = (n, d = 2) => (n == null || Number.isNaN(n) ? "—" : `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}`);
+const cents = (p) => (p == null ? "—" : `${(p * 100).toFixed(1)}¢`);
+
+function loadPaper() {
+  try {
+    const s = JSON.parse(localStorage.getItem("leverbet.paper"));
+    if (s && Array.isArray(s.positions)) return s;
+  } catch {}
+  return { balance: 10_000, positions: [], nextId: 1 };
+}
+function savePaper() { try { localStorage.setItem("leverbet.paper", JSON.stringify(S.paper)); } catch {} }
+
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.innerHTML = msg;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// ---------------------------------------------------------------- feed
+function connectFeed() {
+  const es = new EventSource("/api/stream");
+  const pill = $("feedPill");
+  es.addEventListener("snapshot", (e) => { ingest(JSON.parse(e.data), false); refreshStatus(); });
+  es.addEventListener("prices", (e) => { ingest(JSON.parse(e.data), true); });
+  es.onopen = () => { pill.classList.add("ok"); refreshStatus(); };
+  es.onerror = () => { pill.classList.remove("ok"); pill.querySelector("span").textContent = "reconnecting…"; };
+}
+
+async function refreshStatus() {
+  try {
+    const st = await (await fetch("/api/status")).json();
+    const live = Object.entries(st.sources).filter(([, v]) => v.ok).map(([k, v]) => `${k} ${v.count}`);
+    $("feedPill").querySelector("span").textContent = live.length ? `Live · ${live.join(" · ")}` : "No venue reachable";
+  } catch {}
+}
+setInterval(refreshStatus, 10_000);
+
+function ingest(list, isUpdate) {
+  for (const m of list) {
+    const prev = S.markets.get(m.marketId);
+    m._dir = prev ? Math.sign(m.price - prev.price) : 0;
+    S.markets.set(m.marketId, m);
+    const h = S.history.get(m.marketId) || [];
+    h.push([m.updatedAt, m.price]);
+    if (h.length > 900) h.shift();
+    S.history.set(m.marketId, h);
+  }
+  if (!S.selected && S.markets.size) {
+    // Open on the most-traded live game that's still competitive.
+    const pick = [...S.markets.values()]
+      .filter((m) => m.live && !m.resolved && m.price > 0.15 && m.price < 0.85)
+      .sort((a, b) => (b.volume || 0) - (a.volume || 0))[0];
+    selectMarket(pick?.marketId || list[0]?.marketId);
+  }
+  if (isUpdate) runPaperEngine();
+  scheduleRender();
+}
+
+async function loadHistory(id) {
+  try {
+    const h = await (await fetch(`/api/history/${id}`)).json();
+    if (h.length) S.history.set(id, h);
+  } catch {}
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- paper engine
+function runPaperEngine() {
+  let changed = false;
+  for (const p of S.paper.positions) {
+    if (p.status !== "open") continue;
+    const m = S.markets.get(p.marketId);
+    if (!m) continue;
+    if (m.resolved && m.result) {
+      const won = (p.side === "YES") === (m.result === "yes");
+      const payout = Math.max(0, p.collateral + p.size * ((won ? 1 : 0) - p.entry));
+      S.paper.balance += payout;
+      Object.assign(p, { status: won ? "won" : "lost", exit: won ? 1 : 0, pnl: payout - p.collateral, closedAt: Date.now() });
+      toast(`<b>${won ? "WIN" : "LOSS"}</b> · ${p.label}<br>${won ? "+" : ""}${usd(payout - p.collateral)}`, won ? "good" : "bad");
+      changed = true;
+      continue;
+    }
+    const v = markToMarket(p, m.price);
+    if (v.liquidatable) {
+      const reward = p.collateral * DEFAULT_PARAMS.liquidationReward; // goes to liquidator
+      Object.assign(p, { status: "liquidated", exit: v.price, pnl: -p.collateral, closedAt: Date.now(), reward });
+      toast(`<b>LIQUIDATED</b> · ${p.label}<br>${p.side === "YES" ? m.yesLabel : m.noLabel} hit ${cents(v.price)} (liq ${cents(p.liq)})`, "bad");
+      changed = true;
+    }
+  }
+  if (changed) savePaper();
+}
+
+function paperOpen(m, q, lev) {
+  if (q.collateral + q.fee > S.paper.balance) return toast("Insufficient paper balance", "bad");
+  S.paper.balance -= q.collateral + q.fee;
+  S.paper.positions.unshift({
+    id: S.paper.nextId++, marketId: m.marketId, label: `${m.title}`, side: S.side,
+    team: S.side === "YES" ? m.yesLabel : m.noLabel,
+    entry: q.entry, size: q.size, collateral: q.collateral, leverage: lev, liq: q.liqSidePrice,
+    status: "open", openedAt: Date.now(),
+  });
+  savePaper();
+  toast(`Opened <b>${lev}x ${S.side === "YES" ? m.yesLabel : m.noLabel}</b> @ ${cents(q.entry)}<br>Liquidation at ${cents(q.liqSidePrice)}`, "good");
+}
+
+function paperClose(id) {
+  const p = S.paper.positions.find((x) => x.id === id);
+  const m = S.markets.get(p?.marketId);
+  if (!p || !m) return;
+  const v = markToMarket(p, m.price);
+  const fee = p.size * v.price * DEFAULT_PARAMS.closeFee;
+  const payout = Math.max(0, v.equity - fee);
+  S.paper.balance += payout;
+  Object.assign(p, { status: "closed", exit: v.price, pnl: payout - p.collateral, closedAt: Date.now() });
+  savePaper();
+  toast(`Closed ${p.team} · ${payout - p.collateral >= 0 ? "+" : ""}${usd(payout - p.collateral)}`, payout >= p.collateral ? "good" : "bad");
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- on-chain (MegaETH)
+const EX_ABI = [
+  "function openPosition(bytes32 marketId, uint8 side, uint256 collateral, uint256 leverage, uint256 maxEntry) returns (uint256)",
+  "function closePosition(uint256 id, uint256 minExit)",
+  "function addCollateral(uint256 id, uint256 amount)",
+  "function traderPositions(address) view returns (uint256[])",
+  "function getTraderPositions(address trader, uint256 offset, uint256 limit) view returns (tuple(uint256 id, tuple(address trader, bytes32 marketId, uint8 side, bool open, uint64 entryPrice, uint64 openedAt, uint128 collateral, uint128 size, uint128 reserved) position, uint256 liqPrice)[])",
+  "function positions(uint256) view returns (address trader, bytes32 marketId, uint8 side, bool open, uint64 entryPrice, uint64 openedAt, uint128 collateral, uint128 size, uint128 reserved)",
+  "function liquidationPrice(uint256) view returns (uint256)",
+  "function markets(bytes32) view returns (bool listed, bool paused, uint32 maxLeverage, uint64 tradingCutoff, uint64 minPrice, uint64 maxPrice, uint256 openInterest, uint256 maxOpenInterest, string label)",
+  "function availableLiquidity() view returns (uint256)",
+  "event PositionLiquidated(uint256 indexed id, address indexed liquidator, uint256 price, uint256 reward)",
+];
+const USDC_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address,address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function faucet(address,uint256)",
+];
+
+async function connectWallet() {
+  const d = S.config?.deployment;
+  if (!d) return toast("No contracts deployed yet — run <code>npm run deploy:megaeth</code>. Staying in paper mode.", "bad");
+  if (!window.ethereum) return toast("No browser wallet found (install MetaMask / Rabby).", "bad");
+  const { BrowserProvider, Contract } = await import("./vendor/ethers.min.js");
+  const hexId = "0x" + d.chainId.toString(16);
+  await window.ethereum.request({ method: "eth_requestAccounts" });
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
+  } catch (e) {
+    if (e.code !== 4902) throw e;
+    await window.ethereum.request({
+      method: "wallet_addEthereumChain",
+      params: [{
+        chainId: hexId,
+        chainName: d.networkName || "MegaETH Testnet",
+        rpcUrls: [d.rpcUrl],
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        ...(d.explorerUrl ? { blockExplorerUrls: [d.explorerUrl] } : {}),
+      }],
+    });
+  }
+  const provider = new BrowserProvider(window.ethereum, d.chainId);
+  // MegaETH confirms in ~10ms mini-blocks; ethers' default 4s receipt polling would hide that.
+  provider.pollingInterval = 250;
+  const signer = await provider.getSigner();
+  S.chain = {
+    provider, signer, address: await signer.getAddress(),
+    ex: new Contract(d.exchange, EX_ABI, signer),
+    usdc: new Contract(d.usdc, USDC_ABI, signer),
+    positions: [], balance: 0, marketInfo: new Map(),
+  };
+  S.mode = "chain";
+  $("modePill").textContent = `${(d.networkName || "Chain " + d.chainId).replace(" Testnet", "")} · ${S.chain.address.slice(0, 6)}…${S.chain.address.slice(-4)}`;
+  $("modePill").classList.add("chain");
+  $("connectBtn").textContent = "Connected";
+  $("connectBtn").disabled = true;
+  $("faucetBtn").classList.remove("hidden");
+  window.ethereum.on?.("accountsChanged", () => location.reload());
+  await refreshChain();
+  setInterval(refreshChain, 4000);
+  const eth = await provider.getBalance(S.chain.address);
+  toast(eth === 0n && d.faucetUrl
+    ? `Connected. You need testnet ETH for gas: <a href="${d.faucetUrl}" target="_blank" rel="noopener">MegaETH faucet ↗</a>`
+    : "Wallet connected to MegaETH testnet", eth === 0n ? "bad" : "good");
+}
+
+async function refreshChain() {
+  const c = S.chain;
+  if (!c) return;
+  try {
+    c.balance = Number(await c.usdc.balanceOf(c.address)) / 1e6;
+    const prevOpen = new Set(c.positions.filter((p) => p.status === "open").map((p) => p.id));
+    // One eth_call for the 50 newest positions (public MegaETH RPC allows ~20 eth_call/s per IP).
+    const rows = await c.ex.getTraderPositions(c.address, 0, 50);
+    c.positions = rows.map(({ id, position: r, liqPrice }) => {
+      const m = S.markets.get(r.marketId);
+      const side = Number(r.side) === 0 ? "YES" : "NO";
+      return {
+        id: Number(id), marketId: r.marketId, side,
+        label: m?.title || r.marketId.slice(0, 10), team: m ? (side === "YES" ? m.yesLabel : m.noLabel) : "",
+        entry: Number(r.entryPrice) / 1e6, size: Number(r.size) / 1e6, collateral: Number(r.collateral) / 1e6,
+        leverage: (Number(r.size) * Number(r.entryPrice)) / 1e6 / Number(r.collateral),
+        liq: Number(liqPrice) / 1e6, status: r.open ? "open" : "closed",
+      };
+    });
+    for (const p of c.positions) if (prevOpen.has(p.id) && p.status !== "open") toast(`Position #${p.id} closed on-chain (${p.team})`, "");
+    if (S.selected && !c.marketInfo.has(S.selected)) c.marketInfo.set(S.selected, await c.ex.markets(S.selected));
+  } catch (e) { console.warn(e); }
+  scheduleRender();
+}
+
+const txLink = (r) => {
+  const base = S.config?.deployment?.explorerUrl;
+  const h = r?.hash || r?.transactionHash;
+  return base && h ? ` · <a href="${base}/tx/${h}" target="_blank" rel="noopener">view tx ↗</a>` : "";
+};
+
+async function chainOpen(m, q, lev) {
+  const c = S.chain;
+  const raw = BigInt(Math.round((q.collateral + q.fee) * 1e6));
+  try {
+    if ((await c.usdc.allowance(c.address, c.ex.target)) < raw) {
+      toast("Approving mUSDC…");
+      await (await c.usdc.approve(c.ex.target, 2n ** 255n)).wait();
+    }
+    const maxEntry = BigInt(Math.min(1e6, Math.round(q.entry * 1.02 * 1e6))); // 2% slippage
+    toast("Sending openPosition…");
+    const t0 = performance.now();
+    const tx = await c.ex.openPosition(m.marketId, S.side === "YES" ? 0 : 1, raw, BigInt(Math.round(lev * 100)), maxEntry);
+    const rc = await tx.wait();
+    toast(`Opened <b>${lev}x ${S.side === "YES" ? m.yesLabel : m.noLabel}</b> on MegaETH in ${((performance.now() - t0) / 1000).toFixed(1)}s${txLink(rc)}`, "good");
+    refreshChain();
+  } catch (e) { toast(`Tx failed: ${e.shortMessage || e.reason || e.message}`, "bad"); }
+}
+
+async function chainClose(id) {
+  try {
+    const rc = await (await S.chain.ex.closePosition(id, 0)).wait();
+    toast(`Closed #${id}${txLink(rc)}`, "good");
+    refreshChain();
+  } catch (e) { toast(`Close failed: ${e.shortMessage || e.message}`, "bad"); }
+}
+
+// ---------------------------------------------------------------- UI: ticket
+function currentQuote() {
+  const m = S.markets.get(S.selected);
+  if (!m) return null;
+  const collateral = Math.max(0, Number($("collateral").value) || 0);
+  const leverage = Number($("leverage").value);
+  return { m, leverage, q: quote({ yes: m.price, side: S.side, collateral, leverage }) };
+}
+
+function levCap(m) {
+  const secs = m.closeTime ? (new Date(m.closeTime) - Date.now()) / 1000 : null;
+  let cap = suggestedMaxLeverage({ yes: m.price, secondsToClose: secs, hardCap: 20 });
+  const info = S.chain?.marketInfo.get(m.marketId);
+  if (S.mode === "chain" && info?.listed) cap = Math.min(cap, Number(info.maxLeverage) / 100);
+  return cap;
+}
+
+function renderTicket() {
+  const cur = currentQuote();
+  if (!cur) return;
+  const { m, leverage, q } = cur;
+  const [yesBtn, noBtn] = $("sideToggle").children;
+  yesBtn.querySelector(".lbl").textContent = m.yesLabel;
+  yesBtn.querySelector(".px").textContent = cents(m.price);
+  noBtn.querySelector(".lbl").textContent = m.noLabel;
+  noBtn.querySelector(".px").textContent = cents(1 - m.price);
+
+  const cap = levCap(m);
+  const slider = $("leverage");
+  slider.max = String(Math.max(1, cap));
+  if (Number(slider.value) > cap) slider.value = String(cap);
+  $("levLabel").textContent = `${Number(slider.value)}x`;
+  $("levCap").textContent = `max ${cap}x now`;
+  $("levCap").className = cap < 5 ? "down" : "muted";
+  const ticks = [1, ...[2, 5, 10, 15, 20].filter((t) => t <= cap && t > 1)];
+  $("levTicks").innerHTML = ticks.map((t) => `<span data-lev="${t}">${t}x</span>`).join("");
+
+  const team = S.side === "YES" ? m.yesLabel : m.noLabel;
+  $("liqTeam").textContent = team;
+  $("liqPrice").textContent = q.liqSidePrice > 0 ? pct(q.liqSidePrice) : "never";
+  $("liqBarFill").style.width = `${q.liqSidePrice * 100}%`;
+  $("liqBarNow").style.left = `${q.entry * 100}%`;
+  $("liqDistance").textContent = q.liqSidePrice > 0
+    ? `${(q.distanceToLiq * 100).toFixed(1)}% drop from ${pct(q.entry)} wipes your margin`
+    : "1x on a binary outcome can't be liquidated — max loss is your stake";
+  $("qEntry").textContent = cents(q.entry);
+  $("qNotional").textContent = usd(q.notional);
+  $("qShares").textContent = q.size.toFixed(2);
+  $("qFee").textContent = usd(q.fee);
+  $("qMax").textContent = `${usd(q.maxPayout)} (${q.maxReturn >= 0 ? "+" : ""}${(q.maxReturn * 100).toFixed(0)}%)`;
+  $("qLoss").textContent = usd(-(q.collateral + q.fee));
+
+  const btn = $("openBtn");
+  btn.classList.toggle("no", S.side === "NO");
+  btn.textContent = `Long ${team} · ${Number(slider.value)}x`;
+  const warn = $("ticketWarn");
+  let w = "";
+  if (m.resolved) w = "Game is over — market resolved.";
+  else if (m.closeTime && new Date(m.closeTime) - Date.now() < 300_000) w = "Trading cutoff: entries close 5 min before the final whistle.";
+  else if (q.entry < 0.03 || q.entry > 0.97) w = "Price outside the 3%–97% band — too close to certain to lever.";
+  else if (S.mode === "chain" && !m.onchain && !S.chain?.marketInfo.get(m.marketId)?.listed) w = "This game isn't listed on-chain yet (keeper lists live games automatically).";
+  else if (q.distanceToLiq > 0 && q.distanceToLiq < 0.08) w = `High risk: a ${(q.distanceToLiq * 100).toFixed(1)}% move — one score — liquidates you.`;
+  warn.textContent = w;
+  warn.classList.toggle("hidden", !w);
+  const inCutoff = m.closeTime && new Date(m.closeTime) - Date.now() < 300_000;
+  const blocking = m.resolved || inCutoff || q.entry < 0.03 || q.entry > 0.97 || q.collateral <= 0;
+  btn.disabled = blocking;
+}
+
+// ---------------------------------------------------------------- UI: market list
+let prevPrices = new Map();
+function renderList() {
+  const leagues = ["ALL", ...new Set([...S.markets.values()].map((m) => m.league))];
+  $("leagueChips").innerHTML = leagues.map((l) => `<button class="chip ${l === S.league ? "active" : ""}" data-league="${l}">${l}</button>`).join("");
+  const q = S.search.toLowerCase();
+  const list = [...S.markets.values()]
+    .filter((m) => S.league === "ALL" || m.league === S.league)
+    .filter((m) => !q || `${m.title} ${m.yesLabel} ${m.noLabel} ${m.league}`.toLowerCase().includes(q))
+    .sort((a, b) => Number(b.live && !b.resolved) - Number(a.live && !a.resolved) || (b.volume || 0) - (a.volume || 0))
+    .slice(0, 150);
+  $("marketList").innerHTML = list.map((m) => {
+    const prev = prevPrices.get(m.marketId);
+    const flash = prev == null || prev === m.price ? "" : m.price > prev ? "flash-up" : "flash-down";
+    return `<li class="mkt ${m.marketId === S.selected ? "sel" : ""} ${flash}" data-id="${m.marketId}">
+      <div class="t">${esc(m.title)}</div>
+      <div class="px">${cents(m.price)}<small>${esc(short(m.yesLabel))}</small></div>
+      <div class="meta"><span class="tag">${esc(m.league)}</span><span class="tag">${m.source}</span>
+        ${m.resolved ? `<span>FINAL</span>` : m.live ? `<span class="live">LIVE</span>${m.score ? `<span class="score">${esc(m.score)} ${esc(m.period || "")}</span>` : ""}` : startsIn(m)}
+        <canvas width="64" height="22" data-spark="${m.marketId}"></canvas></div>
+    </li>`;
+  }).join("");
+  prevPrices = new Map(list.map((m) => [m.marketId, m.price]));
+  document.querySelectorAll("canvas[data-spark]").forEach((c) => drawSpark(c, S.history.get(c.dataset.spark) || []));
+}
+function startsIn(m) {
+  if (!m.startTime) return "";
+  const ms = new Date(m.startTime) - Date.now();
+  if (ms <= 0) return "";
+  const h = Math.floor(ms / 3600_000), min = Math.floor((ms % 3600_000) / 60_000);
+  return `<span>in ${h ? h + "h " : ""}${min}m</span>`;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = (s) => (s && s.length > 14 ? s.slice(0, 13) + "…" : s);
+
+function drawSpark(c, h) {
+  const ctx = c.getContext("2d");
+  const pts = h.slice(-60);
+  if (pts.length < 2) return;
+  const ys = pts.map((p) => p[1]);
+  const lo = Math.min(...ys), hi = Math.max(...ys), r = hi - lo || 0.01;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = ys.at(-1) >= ys[0] ? "#2ee59d" : "#ff4d6d";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const x = (i / (pts.length - 1)) * c.width, y = c.height - 2 - ((p[1] - lo) / r) * (c.height - 4);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------- UI: header + chart
+function renderHeader() {
+  const m = S.markets.get(S.selected);
+  if (!m) return;
+  const close = m.closeTime ? new Date(m.closeTime) : null;
+  const left = close ? Math.max(0, close - Date.now()) : null;
+  const fmt = (ms) => { const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600); return `${h ? h + "h " : ""}${Math.floor((s % 3600) / 60)}m ${s % 60}s`; };
+  $("marketHeader").innerHTML = `
+    <div>
+      <h1>${esc(m.title)}</h1>
+      <div class="sub"><span class="tag">${esc(m.league)}</span><span>via ${m.source}</span>
+        ${m.live && m.score ? `<span class="live-score">● ${esc(m.score)} · ${esc([m.period, m.clock].filter(Boolean).join(" "))}</span>` : ""}
+        ${m.resolved ? `<b>FINAL · ${esc(m.result === "yes" ? m.yesLabel : m.noLabel)} won</b>` : left != null ? `<span>closes in <span class="countdown">${fmt(left)}</span></span>` : ""}
+        ${m.url ? `<a href="${m.url}" target="_blank" rel="noopener">source ↗</a>` : ""}</div>
+    </div>
+    <div class="big-prices">
+      <div class="bp yes"><small>${esc(m.yesLabel)}</small><b>${pct(m.price)}</b></div>
+      <div class="bp no"><small>${esc(m.noLabel)}</small><b>${pct(1 - m.price)}</b></div>
+    </div>`;
+}
+
+function renderChart() {
+  const canvas = $("chart");
+  const m = S.markets.get(S.selected);
+  const dpr = window.devicePixelRatio || 1;
+  const { width: W, height: H } = canvas.getBoundingClientRect();
+  if (!W || !H) return;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+  if (!m) return;
+  const h = S.history.get(m.marketId) || [];
+  const padL = 12, padR = 58, padT = 34, padB = 22;
+  const cur = currentQuote();
+  // Chart is in YES probability. Liquidation lines are converted to YES terms.
+  const lines = [];
+  if (cur && cur.q.liqSidePrice > 0) lines.push({ y: cur.q.liqYesPrice, color: "#ff4d6d", label: "liq (quote)", dash: [6, 4] });
+  for (const p of openPositions().filter((p) => p.marketId === m.marketId)) {
+    lines.push({ y: p.side === "YES" ? p.entry : 1 - p.entry, color: p.side === "YES" ? "#c6ff3d" : "#3dd9ff", label: `entry #${p.id}`, dash: [2, 3] });
+    if (p.liq > 0) lines.push({ y: p.side === "YES" ? p.liq : 1 - p.liq, color: "#ff4d6d", label: `liq #${p.id}`, dash: [] });
+  }
+  const ys = [...h.map((p) => p[1]), ...lines.map((l) => l.y)];
+  let lo = Math.max(0, Math.min(...ys, m.price) - 0.04), hi = Math.min(1, Math.max(...ys, m.price) + 0.04);
+  if (hi - lo < 0.1) { const c = (hi + lo) / 2; lo = Math.max(0, c - 0.05); hi = Math.min(1, c + 0.05); }
+  const X = (i) => padL + (i / Math.max(1, h.length - 1)) * (W - padL - padR);
+  const Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+
+  // grid
+  ctx.font = "11px JetBrains Mono, monospace";
+  ctx.textAlign = "left";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4, y = Y(v);
+    ctx.strokeStyle = "#1c2430"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillStyle = "#7d8a99"; ctx.fillText(pct(v, 0), W - padR + 8, y + 4);
+  }
+  // danger zone below quoted liquidation
+  if (cur && cur.q.liqSidePrice > 0) {
+    const ly = Y(cur.q.liqYesPrice);
+    ctx.fillStyle = "rgba(255,77,109,0.07)";
+    if (S.side === "YES") ctx.fillRect(padL, ly, W - padL - padR, H - padB - ly);
+    else ctx.fillRect(padL, padT, W - padL - padR, ly - padT);
+  }
+  // price area + line
+  if (h.length > 1) {
+    const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
+    grad.addColorStop(0, "rgba(198,255,61,0.25)"); grad.addColorStop(1, "rgba(198,255,61,0)");
+    ctx.beginPath();
+    h.forEach((p, i) => (i ? ctx.lineTo(X(i), Y(p[1])) : ctx.moveTo(X(i), Y(p[1]))));
+    ctx.lineTo(X(h.length - 1), H - padB); ctx.lineTo(X(0), H - padB); ctx.closePath();
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath();
+    h.forEach((p, i) => (i ? ctx.lineTo(X(i), Y(p[1])) : ctx.moveTo(X(i), Y(p[1]))));
+    ctx.strokeStyle = "#c6ff3d"; ctx.lineWidth = 2; ctx.stroke();
+    const lx = X(h.length - 1), ly = Y(h.at(-1)[1]);
+    ctx.fillStyle = "#c6ff3d"; ctx.beginPath(); ctx.arc(lx, ly, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(198,255,61,.2)"; ctx.beginPath(); ctx.arc(lx, ly, 9 + Math.sin(Date.now() / 200) * 2, 0, 7); ctx.fill();
+  }
+  // overlay lines (labels nudged apart so they never overlap)
+  lines.sort((a, b) => b.y - a.y);
+  let lastLabelY = -Infinity;
+  for (const l of lines) {
+    const y = Y(l.y);
+    const ty = Math.max(y, lastLabelY + 16);
+    lastLabelY = ty;
+    ctx.setLineDash(l.dash); ctx.strokeStyle = l.color; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = l.color; ctx.fillRect(W - padR + 2, ty - 8, padR - 4, 16);
+    ctx.fillStyle = "#07090d"; ctx.fillText(pct(l.y, 1), W - padR + 6, ty + 4);
+    ctx.fillStyle = l.color; ctx.textAlign = "right"; ctx.fillText(l.label, W - padR - 6, ty + 4 - (ty === y ? 8 : 0)); ctx.textAlign = "left";
+  }
+  $("chartLegend").innerHTML = `<span><i style="background:#c6ff3d"></i>${esc(m.yesLabel)} win prob.</span><span><i style="background:#ff4d6d"></i>liquidation</span>`;
+}
+
+// ---------------------------------------------------------------- UI: positions
+function allPositions() { return S.mode === "chain" ? S.chain?.positions || [] : S.paper.positions; }
+function openPositions() { return allPositions().filter((p) => p.status === "open"); }
+
+function renderPositions() {
+  const rows = S.tab === "open" ? openPositions() : allPositions().filter((p) => p.status !== "open").slice(0, 50);
+  $("emptyPositions").classList.toggle("hidden", rows.length > 0);
+  $("positionRows").innerHTML = rows.map((p) => {
+    const m = S.markets.get(p.marketId);
+    const mark = m ? sidePrice(m.price, p.side) : p.exit;
+    let pnl = p.pnl, health = 0, healthColor = "#2ee59d";
+    if (p.status === "open" && m) {
+      const v = markToMarket(p, m.price);
+      pnl = v.pnl;
+      // health: 100% at entry (or better), 0% at liquidation
+      health = p.liq > 0 ? Math.max(0, Math.min(1, (v.price - p.liq) / (p.entry - p.liq))) : 1;
+      healthColor = health > 0.5 ? "#2ee59d" : health > 0.25 ? "#ffb547" : "#ff4d6d";
+    }
+    const status = p.status === "open" ? `<button class="ghost sm" data-close="${p.id}">Close</button>`
+      : `<span class="badge ${p.status === "liquidated" || p.status === "lost" ? "liq" : p.status === "won" ? "won" : "closed"}">${p.status.toUpperCase()}</span>`;
+    return `<tr>
+      <td class="name" title="${esc(p.label)}">${esc(p.label)}</td>
+      <td style="color:${p.side === "YES" ? "#c6ff3d" : "#3dd9ff"}">${esc(short(p.team))}</td>
+      <td>${Number(p.leverage).toFixed(1)}x</td>
+      <td>${usd(p.collateral)}</td>
+      <td>${cents(p.entry)}</td>
+      <td>${cents(mark)}</td>
+      <td class="down">${p.liq > 0 ? cents(p.liq) : "—"}</td>
+      <td>${p.status === "open" ? `<div class="health"><div style="width:${health * 100}%;background:${healthColor}"></div></div>` : ""}</td>
+      <td class="${pnl >= 0 ? "up" : "down"}">${pnl == null ? "—" : `${pnl >= 0 ? "+" : ""}${usd(pnl)} <small>${((pnl / p.collateral) * 100).toFixed(0)}%</small>`}</td>
+      <td>${status}</td></tr>`;
+  }).join("");
+  $("balance").textContent = usd(S.mode === "chain" ? S.chain?.balance : S.paper.balance);
+}
+
+// ---------------------------------------------------------------- render loop
+let pending = false;
+function scheduleRender() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    renderList(); renderHeader(); renderTicket(); renderPositions(); renderChart();
+  });
+}
+setInterval(() => { renderHeader(); renderChart(); }, 1000); // countdown + pulse
+
+function selectMarket(id) {
+  if (!id) return;
+  S.selected = id;
+  loadHistory(id);
+  if (S.chain && !S.chain.marketInfo.has(id)) S.chain.ex.markets(id).then((info) => { S.chain.marketInfo.set(id, info); scheduleRender(); }).catch(() => {});
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- events
+$("marketList").addEventListener("click", (e) => { const li = e.target.closest(".mkt"); if (li) selectMarket(li.dataset.id); });
+$("leagueChips").addEventListener("click", (e) => { if (e.target.dataset.league) { S.league = e.target.dataset.league; scheduleRender(); } });
+$("search").addEventListener("input", (e) => { S.search = e.target.value; scheduleRender(); });
+$("sideToggle").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.side = b.dataset.side;
+  [...$("sideToggle").children].forEach((x) => x.classList.toggle("active", x === b));
+  scheduleRender();
+});
+$("collateral").addEventListener("input", scheduleRender);
+$("leverage").addEventListener("input", scheduleRender);
+$("levTicks").addEventListener("click", (e) => { if (e.target.dataset.lev) { $("leverage").value = e.target.dataset.lev; scheduleRender(); } });
+$("maxBtn").addEventListener("click", () => {
+  const bal = S.mode === "chain" ? S.chain?.balance || 0 : S.paper.balance;
+  const lev = Number($("leverage").value);
+  $("collateral").value = Math.floor(bal / (1 + lev * DEFAULT_PARAMS.openFee));
+  scheduleRender();
+});
+document.querySelector(".tabs").addEventListener("click", (e) => {
+  if (!e.target.dataset.tab) return;
+  S.tab = e.target.dataset.tab;
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === e.target));
+  scheduleRender();
+});
+$("positionRows").addEventListener("click", (e) => {
+  const id = Number(e.target.dataset.close);
+  if (!id) return;
+  S.mode === "chain" ? chainClose(id) : paperClose(id);
+});
+$("openBtn").addEventListener("click", () => {
+  const cur = currentQuote(); if (!cur) return;
+  const { m, leverage, q } = cur;
+  S.mode === "chain" ? chainOpen(m, q, leverage) : paperOpen(m, q, leverage);
+  scheduleRender();
+});
+$("connectBtn").addEventListener("click", () => connectWallet().catch((e) => toast(e.message, "bad")));
+$("faucetBtn").addEventListener("click", async () => {
+  try { const rc = await (await S.chain.usdc.faucet(S.chain.address, 10_000n * 1_000_000n)).wait(); toast(`+10,000 mUSDC${txLink(rc)}`, "good"); refreshChain(); }
+  catch (e) { toast(e.shortMessage || e.message, "bad"); }
+});
+window.addEventListener("resize", scheduleRender);
+
+// ---------------------------------------------------------------- boot
+(async () => {
+  try { S.config = await (await fetch("/api/config")).json(); } catch {}
+  if (!S.config?.deployment) $("connectBtn").title = "Deploy contracts to MegaETH to enable on-chain trading";
+  connectFeed();
+})();
+
+document.querySelector(".fineprint").innerHTML = 'Live prices from Polymarket. Trades settle on <a href="https://testnet-mega.etherscan.io/address/0xCBB9B73000CCCb4E840676E7e7696ceD3B2E4125" target="_blank" rel="noopener">MegaETH testnet</a> with test USDC. Need gas? <a href="https://testnet.megaeth.com" target="_blank" rel="noopener">MegaETH faucet</a>. No real money.';
+</script>
+</body>
+</html>
